@@ -1,6 +1,6 @@
 {
     "label" : "lock",
-    "action" : "killall wlogout; hyprlock",
+    "action" : "killall wlogout; \"${XDG_CONFIG_HOME:-$HOME/.config}/hypr/scripts/adaptive-hyprlock.py\"",
     "text" : "Lock",
     "keybind" : "l"
 }
