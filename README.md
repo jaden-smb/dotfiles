@@ -53,6 +53,13 @@ After installing, restart your Hyprland session to load the Lua config and apply
 environment variables and permissions. Check `hyprctl configerrors` after login.
 Later edits can be applied with `hyprctl reload`.
 
+### Optional ASUS X415JAB audio
+
+Use `bash install.sh --dry-run --asus-x415jab-audio` to preview the Intel SOF
+microphone and HDMI fixes. This flag checks the hardware before creating user
+configuration. The [ASUS audio guide](hardware/asus-x415jab-audio/README.md)
+covers audio-only installation, verification, repair tools, and rollback.
+
 ### Dependencies
 
 Use current packages from your distribution for these components:
@@ -60,7 +67,8 @@ Use current packages from your distribution for these components:
 | Component | Required commands / packages |
 |---|---|
 | Desktop | Hyprland, Hyprlock, hyprpolkitagent, xdg-desktop-portal-hyprland, xdg-desktop-portal |
-| Bar and notifications | Waybar, Swaync, PipeWire, WirePlumber (`wpctl`) |
+| Bar and notifications | Waybar, Swaync |
+| Audio controls | PipeWire, PipeWire PulseAudio (`pactl`), WirePlumber (`wpctl`), `pavucontrol` for the Waybar mixer |
 | Wallpaper and picker | `awww`, `awww-daemon`, ImageMagick 7 (`magick`), Wofi, pywal16 (`wal`), util-linux (`flock`) |
 | Launchers and apps | Rofi with Wayland support, Ghostty, Thunar, Wlogout, Fcitx5, Kitty/Alacritty (optional) |
 | Current file defaults | Chromium, imv, Okular, VLC, LibreOffice Writer and Calc |
@@ -94,8 +102,8 @@ For multilingual fallback, install the official Arch packages `noto-fonts`,
 sudo pacman -S --needed noto-fonts noto-fonts-cjk noto-fonts-emoji ttf-jetbrains-mono-nerd
 ```
 
-The installer only links configuration; it does not install packages. Check
-coverage with `python tests/check_font_coverage.py` and inspect the sample in
+Install these packages separately from the dotfiles. Check coverage with
+`python tests/check_font_coverage.py` and inspect the sample in
 `tests/typography.txt` in a browser, terminal, and desktop applications.
 
 ### Updated integrations
@@ -106,7 +114,8 @@ coverage with `python tests/check_font_coverage.py` and inspect the sample in
   `config/hypr/scripts/xdph.sh` is a manual systemd portal recovery command.
 - Waybar currently has no Cava or MPRIS module in its active module lists.
   It has separate bars for eDP-1 and HDMI-A-1, shows SwayNC notification status, detects the active network interface,
-  and uses PipeWire-compatible audio. SwayNC uses a 480 px control center and
+  and uses PipeWire-compatible audio. Waybar scrolling and Hyprland volume-up
+  follow the default sink and cap volume at 100%. SwayNC uses a 480 px control center and
   notification window with its current dark theme.
 - Hyprlock captures and blurs the desktop directly; Super+L no longer requires an
   untracked lock-screen script. Wlogout uses the same locker.
@@ -232,6 +241,9 @@ dotfiles/
 │   ├── gtk-3.0/
 │   ├── gtk-4.0/
 │   └── …
+├── hardware/        # opt-in user configuration with hardware checks
+│   └── asus-x415jab-audio/
+├── system/          # separately managed system-level configuration
 └── home/            # files that live directly in ~/
     ├── .zshenv      # sets ZDOTDIR=~/.config/zsh
     └── .zshrc
@@ -299,7 +311,7 @@ dotfiles/
 
 | Key | Action |
 |---|---|
-| XF86AudioRaiseVolume | Volume +5% |
+| XF86AudioRaiseVolume | Volume +5%, capped at 100% |
 | XF86AudioLowerVolume | Volume -5% |
 | XF86AudioMute | Toggle mute |
 | XF86AudioMicMute | Toggle mic mute |

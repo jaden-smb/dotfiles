@@ -1,82 +1,75 @@
-/* ----------- 💫 https://github.com/JaKooLit 💫 -------- */
-/* pywal-wlogout */
-
-/* Importing pywal colors */
-
 @import '../../.cache/wal/colors-waybar.css';
 
+@define-color menu_focus mix(#c2d5ff, @color12, 0.30);
+
 window {
-    font-family: Fira Code Medium;
-    font-size: 16pt;
-    color:  @foreground; /* text */
-    background-color: rgba(24, 27, 32, 0.2);
-
-} 
-
-button {
-    background-repeat: no-repeat;
-    background-position: center;
-    background-size: 20%;
-    background-color: transparent;
-    animation: gradient_f 20s ease-in infinite;
-    transition: all 0.3s ease-in;
-    box-shadow: 0 0 10px 2px transparent;
-    border-radius: 36px;
-    margin: 10px;
+    background-color: rgba(13, 17, 23, 0.74);
+    font-family: "Adwaita Sans", sans-serif;
+    font-size: 14px;
+    font-weight: 600;
 }
 
-button:focus {
+button {
+    min-width: 108px;
+    min-height: 76px;
+    padding: 0 14px 15px;
+    border: 1px solid #475267;
+    border-radius: 14px;
+    outline: none;
     box-shadow: none;
-    background-size : 20%;
+    text-shadow: none;
+    color: #f5f7fc;
+    background-color: #212937;
+    background-repeat: no-repeat;
+    background-position: 50% 23px;
+    background-size: auto 28px;
+    transition: background-color 120ms ease-out, border-color 120ms ease-out;
 }
 
 button:hover {
-    background-size: 50%;
-    box-shadow: 0 0 10px 3px rgba(0,0,0,.4);
-    background-color: @color6;
-    color: transparent;
-    transition: all 0.3s cubic-bezier(.55, 0.0, .28, 1.682), box-shadow 0.5s ease-in;
+    background-color: #303c50;
+    border-color: #7384a1;
 }
 
-#shutdown {
-    background-image: image(url("./icons/power.png"));
-}
-#shutdown:hover {
-  background-image: image(url("./icons/power-hover.png"));
+button:active {
+    background-color: #3c4b61;
 }
 
-#logout {
-    background-image: image(url("./icons/logout.png"));
-
-}
-#logout:hover {
-  background-image: image(url("./icons/logout-hover.png"));
-}
-
-#reboot {
-    background-image: image(url("./icons/restart.png"));
-}
-#reboot:hover {
-  background-image: image(url("./icons/restart-hover.png"));
+button:focus {
+    box-shadow: inset 0 0 0 2px @menu_focus;
 }
 
 #lock {
-    background-image: image(url("./icons/lock.png"));
-}
-#lock:hover {
-  background-image: image(url("./icons/lock-hover.png"));
-}
-
-#hibernate {
-    background-image: image(url("./icons/hibernate.png"));
-}
-#hibernate:hover {
-  background-image: image(url("./icons/hibernate-hover.png"));
+    background-image: url("./icons/lock.png");
 }
 
 #suspend {
-    background-image: image(url("./icons/suspend.png"));
+    background-image: url("./icons/suspend.png");
 }
-#suspend:hover {
-  background-image: image(url("./icons/suspend-hover.png"));
+
+#hibernate {
+    background-image: url("./icons/sleep.png");
+}
+
+#logout {
+    background-image: url("./icons/logout.png");
+}
+
+#reboot {
+    background-image: url("./icons/restart.png");
+}
+
+#shutdown {
+    background-image: url("./icons/power.png");
+    border-color: #79535a;
+    color: #ffe0e2;
+}
+
+#shutdown:hover {
+    background-color: #493039;
+    border-color: #ba7b85;
+}
+
+#shutdown:active {
+    background-color: #593944;
 }

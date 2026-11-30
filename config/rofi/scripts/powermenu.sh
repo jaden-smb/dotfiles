@@ -1,9 +1,9 @@
 #!/bin/bash
 
-logout=" Logout"
-shutdown="⏻ Shutdown"
-reboot=" Reboot"
-hibernate="⏾ Hibernate"
+logout="  Logout"
+shutdown="⏻  Shutdown"
+reboot="  Reboot"
+hibernate="⏾  Hibernate"
 
 chosen=$(printf "%s\n" "$logout" "$shutdown" "$reboot" "$hibernate" | rofi -dmenu -p "Power")
 

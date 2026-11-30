@@ -4,7 +4,21 @@ local main_mod = programs.main_mod
 
 hl.bind(main_mod .. " + Q", hl.dsp.exec_cmd(programs.terminal))
 hl.bind(main_mod .. " + C", hl.dsp.window.close())
-hl.bind(main_mod .. " + M", hl.dsp.exec_cmd("wlogout -b 6 -B 509 -T 509"))
+hl.bind(main_mod .. " + M", function()
+    local command = "wlogout -b 3 -c 12 -r 12"
+    local monitor = hl.get_active_monitor()
+    if not monitor then
+        hl.exec_cmd(command .. " -m 24")
+        return
+    end
+
+    -- Center a 464 × 224 grid in the monitor's logical coordinates.
+    local mode = monitor.mode
+    local horizontal_margin = math.max(0, math.floor((mode.width - 464) / 2))
+    local vertical_margin = math.max(0, math.floor((mode.height - 224) / 2))
+    hl.exec_cmd(string.format("%s -L %d -R %d -T %d -B %d",
+        command, horizontal_margin, horizontal_margin, vertical_margin, vertical_margin))
+end)
 hl.bind(main_mod .. " + SHIFT + M", hl.dsp.exec_cmd("youtube-music-desktop-app"))
 hl.bind(main_mod .. " + E", hl.dsp.exec_cmd(programs.file_manager))
 hl.bind(main_mod .. " + V", hl.dsp.window.float({ action = "toggle" }))
@@ -49,7 +63,7 @@ hl.bind(main_mod .. " + mouse_down", hl.dsp.focus({ workspace = "e+1" }))
 hl.bind(main_mod .. " + mouse_up", hl.dsp.focus({ workspace = "e-1" }))
 hl.bind(main_mod .. " + mouse:272", hl.dsp.window.drag(), { mouse = true })
 hl.bind(main_mod .. " + mouse:273", hl.dsp.window.resize(), { mouse = true })
-hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 && wpctl set-volume -l 1.5 @DEFAULT_AUDIO_SINK@ 5%+"), { repeating = true, locked = true })
+hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 && wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+"), { repeating = true, locked = true })
 hl.bind("XF86AudioLowerVolume", hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 && wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"), { repeating = true, locked = true })
 hl.bind("XF86AudioMute", hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"), { repeating = true, locked = true })
 hl.bind("XF86AudioMicMute", hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"), { repeating = true, locked = true })

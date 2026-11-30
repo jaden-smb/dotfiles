@@ -6,18 +6,21 @@ TARGET_CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}"
 TARGET_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}"
 DRY_RUN=false
 INSTALL_SDDM=false
+INSTALL_ASUS_AUDIO=false
 usage() {
     cat <<'EOF'
-Usage: bash install.sh [--dry-run] [--sddm]
+Usage: bash install.sh [--dry-run] [--sddm] [--asus-x415jab-audio]
   --dry-run  Show planned links, backups, and privileged writes.
   --sddm     Optionally install Silent SDDM config and user-provided assets.
              SDDM_WALLPAPER and SDDM_AVATAR may point to readable images.
+  --asus-x415jab-audio  Install the user audio override after checking the hardware.
 EOF
 }
 for arg in "$@"; do
     case "$arg" in
         --dry-run) DRY_RUN=true ;;
         --sddm) INSTALL_SDDM=true ;;
+        --asus-x415jab-audio) INSTALL_ASUS_AUDIO=true ;;
         -h|--help) usage; exit 0 ;;
         *) usage >&2; exit 2 ;;
     esac
@@ -39,6 +42,12 @@ backup_and_link() {
     run ln -s -- "$src" "$dst"
     say "link: $dst"
 }
+if "$INSTALL_ASUS_AUDIO"; then
+    say '==> Optional ASUS X415JAB user audio configuration'
+    audio_args=(install)
+    if "$DRY_RUN"; then audio_args+=(--dry-run); fi
+    python3 -B "$DOTFILES/hardware/asus-x415jab-audio/setup.py" "${audio_args[@]}"
+fi
 say '==> User configuration'
 for src in "$DOTFILES"/config/*; do
     [[ -e "$src" ]] || continue
