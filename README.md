@@ -42,7 +42,7 @@ To re-run safely at any time — already-correct symlinks are skipped.
 The dry run does not write files. Review the entries before a first install:
 `gtk-3.0/bookmarks`, monitor names, and MIME defaults reflect this machine.
 
-This configuration was inspected on **Arch Linux** with **Hyprland 0.56.2-4**
+This configuration was inspected on **Arch Linux** with **Hyprland 0.57.2**
 and uses `config/hypr/hyprland.lua`. Verify that the installed Hyprland
 supports this Lua configuration before starting a new session.
 The installer links files; it does not install or upgrade packages. See the
@@ -52,6 +52,21 @@ The installer links files; it does not install or upgrade packages. See the
 After installing, restart your Hyprland session to load the Lua config and apply
 environment variables and permissions. Check `hyprctl configerrors` after login.
 Later edits can be applied with `hyprctl reload`.
+
+### Global window mode
+
+Press **Super+T** to switch all workspaces and monitors between Dwindle tiling
+and floating mode. Hyprland shows a brief notification on each switch. In
+floating mode, new windows open floating and **Super+left drag** moves windows
+while **Super+right drag** resizes them. Switching back returns the windows
+managed by the toggle to Dwindle, while existing floating windows and
+applications with their own floating rules keep their floating behavior.
+
+The mode survives configuration reloads and starts in tiling mode in a new
+Hyprland session. This uses native Lua rules and events on Hyprland 0.57.2.
+`config/hypr/keybinds/keybinds.lua` registers the shortcut,
+`config/hypr/window-mode.lua` manages the mode, and
+`config/hypr/rules.lua` marks the existing dialog rules.
 
 ### Optional ASUS X415JAB audio
 

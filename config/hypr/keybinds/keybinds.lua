@@ -1,5 +1,6 @@
 -- https://wiki.hypr.land/configuring/core/binds/
 local programs = require("keywords.keywords")
+local toggle_window_mode = require("window-mode")
 local main_mod = programs.main_mod
 
 hl.bind(main_mod .. " + Q", hl.dsp.exec_cmd(programs.terminal))
@@ -22,6 +23,7 @@ end)
 hl.bind(main_mod .. " + SHIFT + M", hl.dsp.exec_cmd("youtube-music-desktop-app"))
 hl.bind(main_mod .. " + E", hl.dsp.exec_cmd(programs.file_manager))
 hl.bind(main_mod .. " + V", hl.dsp.window.float({ action = "toggle" }))
+hl.bind(main_mod .. " + T", toggle_window_mode, { description = "Toggle global window mode" })
 hl.bind(main_mod .. " + D", hl.dsp.exec_cmd("rofi -show drun -show-icons -icon-theme \"candy-icon\""))
 hl.bind(main_mod .. " + R", hl.dsp.exec_cmd("rofi -show run"))
 hl.bind(main_mod .. " + L", hl.dsp.exec_cmd([["${XDG_CONFIG_HOME:-$HOME/.config}/hypr/scripts/adaptive-hyprlock.py"]]))
