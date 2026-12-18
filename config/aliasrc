@@ -1,148 +1,71 @@
+# Aliases and helpers, sourced by ~/.config/zsh/.zshrc.
+
 alias poweroff='loginctl poweroff'
 alias reboot='loginctl reboot'
 alias mv='mv -iv'
-alias man='batman'
-alias b='bat'
 alias cp='cp -iv'
 alias rm='rm -iv'
+alias b='bat'
+# Colored man pages through bat, when bat-extras provides batman.
+(( ! $+commands[batman] )) || alias man='batman'
+
 alias ls='eza --icons'
 alias tree='eza --icons -T'
 alias lsa='eza --icons'
 alias l='eza --icons -lgh'
 alias la='eza --icons -lagh'
+
 alias v='nvim'
-alias dv='doasedit'
 alias vzsh='nvim $HOME/.config/zsh/.zshrc'
 alias vhyp='nvim $HOME/.config/hypr/hyprland.lua'
 alias vial='nvim $HOME/.config/aliasrc'
-alias p='paru'
-alias pm='doas pacman'
 alias ref='clear && source $HOME/.config/zsh/.zshrc'
-alias zd='z /mnt/DATA/'
-alias zc='z /mnt/Windows/'
 
-# pi() {
-#   clear
-#   local selection pkglist
-#  
-#   selection=$(
-#     paru -Sl --color=always |
-#     awk '{printf "%s/%s\t%-10s %-40s %s\n", $1, $2, $1, $2, $3}' |
-#     fzf --ansi \
-#         --multi \
-#         --exact \
-#         --reverse \
-#         --delimiter='\t' \
-#         --with-nth=2 \
-#         --prompt='[Repo Package] ' \
-#         --header=$'TAB = multi-select • ENTER = confirm\n' \
-#         --preview 'bash -c "
-#           repopkg=\$(echo {} | cut -f1)
-#           paru -Si \${repopkg} 2>/dev/null
-#         "' \
-#         --height=100%
-#   )
-#  
-#   [[ -z "$selection" ]] && return
-#  
-#   pkglist=$(echo "$selection" | cut -f1)
-#  
-#   clear
-#   echo
-#   echo "Selected package(s):"
-#   echo "$pkglist"
-#   echo
-#   printf "Install selected package(s)? [Y/n]: "
-#   read REPLY </dev/tty
-#   echo
-#  
-#   if [[ -z "$REPLY" || "$REPLY" =~ ^[Yy]$ ]]; then
-#       echo "$pkglist" | awk '{print $1}' | xargs -ro paru -Sy
-#   else
-#       echo "Cancelled."
-#   fi
-# }
+alias p='yay'
+alias pm='sudo pacman'
 
-pmi() {
-  clear
-  local selection pkglist
+# Pick packages with fzf and install them. Uses -S, never -Sy: refreshing the
+# databases without upgrading is a partial upgrade, which Arch does not support.
+# Run `yay -Syu` first when the databases are stale.
+_fzf_install() {
+    local prompt=$1 info=$2 install=$3 selection pkglist
+    selection=$(
+        awk '{printf "%s/%s\t%-10s %-40s %s\n", $1, $2, $1, $2, $3}' |
+        fzf --ansi \
+            --multi \
+            --exact \
+            --reverse \
+            --delimiter='\t' \
+            --with-nth=2 \
+            --prompt="$prompt" \
+            --header=$'TAB = multi-select • ENTER = confirm\n' \
+            --preview "$info {1} 2>/dev/null" \
+            --height=100%
+    )
+    [[ -z $selection ]] && return
 
-  selection=$(
-    pacman -Sl --color=always |
-    awk '{printf "%s/%s\t%-10s %-40s %s\n", $1, $2, $1, $2, $3}' |
-    fzf --ansi \
-        --multi \
-        --exact \
-        --reverse \
-        --delimiter='\t' \
-        --with-nth=2 \
-        --prompt='[Repo Package] ' \
-        --header=$'TAB = multi-select • ENTER = confirm\n' \
-        --preview 'bash -c "
-          repopkg=\$(echo {} | cut -f1)
-          paru -Si \${repopkg} 2>/dev/null
-        "' \
-        --height=100%
-  )
-
-  [[ -z "$selection" ]] && return
-
-  pkglist=$(echo "$selection" | cut -f1)
-
-  clear
-  echo
-  echo "Selected package(s):"
-  echo "$pkglist"
-  echo
-  printf "Install selected package(s)? [Y/n]: "
-  read REPLY </dev/tty
-  echo
-
-  if [[ -z "$REPLY" || "$REPLY" =~ ^[Yy]$ ]]; then
-      echo "$pkglist" | awk '{print $1}' | xargs -ro doas pacman -Sy
-  else
-      echo "Cancelled."
-  fi
+    pkglist=$(cut -f1 <<<"$selection")
+    clear
+    printf '\nSelected package(s):\n%s\n\n' "$pkglist"
+    printf 'Install selected package(s)? [Y/n]: '
+    read -r REPLY </dev/tty
+    echo
+    if [[ -z $REPLY || $REPLY =~ ^[Yy]$ ]]; then
+        xargs -ro ${=install} <<<"$pkglist"
+    else
+        echo 'Cancelled.'
+    fi
 }
 
+# Official repositories only.
+pmi() {
+    clear
+    pacman -Sl --color=always | _fzf_install '[Repo Package] ' 'pacman -Si' 'sudo pacman -S'
+}
+
+# Official repositories and the AUR.
 pi() {
-  clear
-  local selection pkglist
-
-  selection=$(
-    yay -SlN --color=always | yay -Sla --color=always |
-    awk '{printf "%s/%s\t%-10s %-40s %s\n", $1, $2, $1, $2, $3}' |
-    fzf --ansi \
-        --multi \
-        --exact \
-        --delimiter='\t' \
-        --reverse \
-        --with-nth=2 \
-        --prompt='[Repo Package] ' \
-        --header=$'TAB = multi-select • ENTER = confirm\n' \
-        --preview 'bash -c "
-          repopkg=\$(echo {} | cut -f1)
-          yay -Si \${repopkg} 2>/dev/null
-        "' \
-        --height=100%
-  )
-
-  [[ -z "$selection" ]] && return
-
-  pkglist=$(echo "$selection" | cut -f1)
-
-  clear
-  echo
-  echo "Selected package(s):"
-  echo "$pkglist"
-  echo
-  printf "Install selected package(s)? [Y/n]: "
-  read REPLY </dev/tty
-  echo
-
-  if [[ -z "$REPLY" || "$REPLY" =~ ^[Yy]$ ]]; then
-      echo "$pkglist" | awk '{print $1}' | xargs -ro yay -Sy
-  else
-      echo "Cancelled."
-  fi
+    clear
+    { pacman -Sl --color=always; yay -Sla --color=always; } |
+        _fzf_install '[Package] ' 'yay -Si' 'yay -S'
 }

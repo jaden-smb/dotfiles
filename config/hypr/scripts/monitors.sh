@@ -5,16 +5,21 @@ PID_FILE="/tmp/wayvnc_pid"
 RES="1920x1280@60"
 SCALE="1"
 
-# Function: Show wofi menu
+# Function: Show the position menu
 choose_position() {
     # echo -e is not POSIX; use printf
-    printf "Left\nRight\nCancel\n" | wofi --dmenu --prompt "Tablet position:" --width 300 --height 127
+    printf "Left\nRight\nCancel\n" | rofi -dmenu -i -p "Tablet position" -no-custom -theme-str 'window { width: 320px; } listview { lines: 3; }'
 }
 
 # Main logic
 EXISTS=$(hyprctl monitors | grep "$MON")
 
 if [ -z "$EXISTS" ]; then
+    # Without wayvnc the headless output would be left behind with nothing to show it.
+    if ! command -v wayvnc >/dev/null; then
+        hyprctl notify -1 5000 "rgb(e06c75)" "Install wayvnc to use the tablet monitor"
+        exit 1
+    fi
     hyprctl output create headless "$MON"
     sleep 1
 
@@ -30,12 +35,10 @@ if [ -z "$EXISTS" ]; then
             ;;
         "Cancel" | "" )
             hyprctl output remove "$MON"
-            rm -f -- "${XDG_CACHE_HOME:-$HOME/.cache}/wofi-dmenu"
             exit 0
             ;;
         *)
             hyprctl output remove "$MON"
-            rm -f -- "${XDG_CACHE_HOME:-$HOME/.cache}/wofi-dmenu"
             exit 1
             ;;
     esac

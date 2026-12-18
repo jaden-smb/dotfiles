@@ -53,10 +53,10 @@ for src in "$DOTFILES"/config/*; do
     [[ -e "$src" ]] || continue
     backup_and_link "$src" "$TARGET_CONFIG/${src##*/}"
 done
-palette="$TARGET_CACHE/wal/colors-rofi-dark.rasi"
-if ! exists "$palette"; then
-    run mkdir -p -- "$(dirname -- "$palette")"
-    run cp -- "$DOTFILES/config/rofi/palette.rasi" "$palette"
+# Generate the color tokens every app imports, unless a theme already exists.
+# Wallpaper changes regenerate them (config/theme/theme.py).
+if ! exists "$TARGET_CACHE/theme/tokens.json"; then
+    run python3 -I "$DOTFILES/config/theme/theme.py" --out "$TARGET_CACHE/theme"
 fi
 for name in .zshenv .zshrc; do
     src="$DOTFILES/home/$name"

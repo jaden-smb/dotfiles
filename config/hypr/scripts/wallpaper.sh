@@ -70,7 +70,8 @@ if ! "$restore"; then
     trap 'rm -f -- "$state_tmp"' EXIT
     printf '%s\n' "$image" > "$state_tmp"
     mv -- "$state_tmp" "$state_file"
-    hyprctl reload
-    # Kitty supports live config reloading; other clients read the generated palette.
-    if command -v pgrep >/dev/null; then pkill -USR1 -x kitty || true; fi
+    # Derive the accent from the new palette and restyle every app (Concept C).
+    # Resolve through the symlinked config so this works from the repository too.
+    theme_script="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../../theme/theme.py"
+    python3 -I "$theme_script" --reload >/dev/null
 fi

@@ -25,3 +25,5 @@ video/quicktime=vlc.desktop
 video/mpeg=vlc.desktop
 video/x-flv=vlc.desktop
 video/3gpp=vlc.desktop
+x-scheme-handler/jetbrains=jetbrainsd.desktop
+x-scheme-handler/codex=chatgpt.desktop

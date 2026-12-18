@@ -3,13 +3,12 @@
     "name": "laptop",
     "output": "eDP-1",
     "include": "~/.config/waybar/common.jsonc",
-    "height": 41,
+    "height": 34,
     "spacing": 0,
     "modules-left": [
       "custom/launcher",
       "hyprland/workspaces",
-      "custom/notification",
-      "hyprland/window"
+      "custom/notification"
     ],
     "modules-right": [
       "pulseaudio",
@@ -19,6 +18,8 @@
       "bluetooth",
       "clock",
       "battery",
+      "custom/mode",
+      "custom/eye-comfort",
       "custom/power"
     ],
     "hyprland/workspaces": {
@@ -58,6 +59,8 @@
       "clock",
       "power-profiles-daemon",
       "battery",
+      "custom/mode",
+      "custom/eye-comfort",
       "custom/power"
     ]
   }

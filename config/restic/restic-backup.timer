@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily restic home backup
+
+[Timer]
+OnCalendar=daily
+# Run at the next boot if the laptop was off at the scheduled time.
+Persistent=true
+RandomizedDelaySec=30m
+
+[Install]
+WantedBy=timers.target

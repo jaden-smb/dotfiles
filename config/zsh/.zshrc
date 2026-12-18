@@ -1,48 +1,72 @@
-# Enable Powerlevel10k instant prompt. Must stay at the top.
-if [[ -r "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh" ]]; then
-  source "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh"
-fi
+# Interactive zsh. ZDOTDIR=~/.config/zsh is set in ~/.zshenv.
+# Plugins and tools come from the official repositories; each is skipped when missing.
 
-export PATH="$HOME/.local/bin:$PATH"
-
-# ── Oh My Zsh ────────────────────────────────────────────────────────────────
-export ZSH="$HOME/.oh-my-zsh"
-ZSH_THEME="powerlevel10k/powerlevel10k"
-
-plugins=(git archlinux)
-
-[[ ! -r "$ZSH/oh-my-zsh.sh" ]] || source "$ZSH/oh-my-zsh.sh"
-
-# ── System zsh plugins (installed via pacman) ─────────────────────────────────
-[ -f /usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh ] && \
-  source /usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh
-
-[ -f /usr/share/zsh/plugins/zsh-history-substring-search/zsh-history-substring-search.zsh ] && \
-  source /usr/share/zsh/plugins/zsh-history-substring-search/zsh-history-substring-search.zsh
+# ── Paths ─────────────────────────────────────────────────────────────────────
+export ANDROID_HOME="$HOME/Android/Sdk"
+typeset -U path
+path=(
+    "$HOME/.local/bin"
+    "$ANDROID_HOME/cmdline-tools/latest/bin"
+    "$ANDROID_HOME/platform-tools"
+    "$ANDROID_HOME/emulator"
+    $path
+)
 
 # ── History ───────────────────────────────────────────────────────────────────
-HISTFILE="${XDG_CACHE_HOME:-$HOME/.cache}/zsh/history"
+# atuin (below) keeps the searchable history; this file backs plain zsh recall.
+HISTFILE="${XDG_STATE_HOME:-$HOME/.local/state}/zsh/history"
 mkdir -p "${HISTFILE:h}"
-HISTSIZE=10000
-SAVEHIST=10000
+HISTSIZE=50000
+SAVEHIST=50000
+setopt extended_history share_history hist_ignore_dups hist_ignore_space hist_reduce_blanks
 
-# ── nvm ───────────────────────────────────────────────────────────────────────
-export NVM_DIR="$HOME/.nvm"
-[ -s "$NVM_DIR/nvm.sh" ] && source "$NVM_DIR/nvm.sh"
-[ -s "$NVM_DIR/bash_completion" ] && source "$NVM_DIR/bash_completion"
+# ── Shell options ─────────────────────────────────────────────────────────────
+setopt auto_cd interactive_comments no_beep
+
+# ── Completion ────────────────────────────────────────────────────────────────
+zmodload zsh/complist
+autoload -Uz compinit
+_zcompdump="${XDG_CACHE_HOME:-$HOME/.cache}/zsh/zcompdump-$ZSH_VERSION"
+mkdir -p "${_zcompdump:h}"
+compinit -d "$_zcompdump"
+unset _zcompdump
+zstyle ':completion:*' menu select
+zstyle ':completion:*' matcher-list 'm:{a-zA-Z}={A-Za-z}' 'r:|[._-]=* r:|=*'
+zstyle ':completion:*' list-colors "${(s.:.)LS_COLORS}"
+zstyle ':completion:*' use-cache on
+zstyle ':completion:*' cache-path "${XDG_CACHE_HOME:-$HOME/.cache}/zsh/compcache"
+
+# ── Key bindings (emacs mode, like bash) ─────────────────────────────────────
+bindkey -e
+bindkey '^[[1;5C' forward-word        # Ctrl+Right
+bindkey '^[[1;5D' backward-word       # Ctrl+Left
+bindkey '^[[H' beginning-of-line      # Home
+bindkey '^[[F' end-of-line            # End
+bindkey '^[[3~' delete-char           # Delete
+bindkey '^H' backward-kill-word       # Ctrl+Backspace
+bindkey -M menuselect '^[[Z' reverse-menu-complete  # Shift+Tab
 
 # ── Tools ─────────────────────────────────────────────────────────────────────
+(( ! $+commands[mise] )) || eval "$(mise activate zsh)"
 (( ! $+commands[zoxide] )) || eval "$(zoxide init zsh)"
+# fzf: Ctrl+T inserts files, Alt+C changes directory. atuin then takes Ctrl+R.
+(( ! $+commands[fzf] )) || source <(fzf --zsh)
+# atuin: Ctrl+R and Up search the shared history, as in your bash setup.
+(( ! $+commands[atuin] )) || eval "$(atuin init zsh)"
 
 # ── Aliases ───────────────────────────────────────────────────────────────────
 [[ ! -r "${XDG_CONFIG_HOME:-$HOME/.config}/aliasrc" ]] || source "${XDG_CONFIG_HOME:-$HOME/.config}/aliasrc"
 
+# ── Plugins ───────────────────────────────────────────────────────────────────
+[[ ! -r /usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh ]] ||
+    source /usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh
+
 # ── Prompt ────────────────────────────────────────────────────────────────────
-[[ ! -r "$ZDOTDIR/.p10k.zsh" ]] || source "$ZDOTDIR/.p10k.zsh"
+(( ! $+commands[starship] )) || eval "$(starship init zsh)"
 
 # ── Greeting ──────────────────────────────────────────────────────────────────
 (( ! $+commands[fastfetch] )) || fastfetch
 
-# Syntax highlighting wraps ZLE widgets after the other plugins initialize.
-[ -f /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ] && \
-  source /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
+# Syntax highlighting wraps ZLE widgets, so it loads after everything else.
+[[ ! -r /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ]] ||
+    source /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh

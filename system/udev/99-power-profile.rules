@@ -1,0 +1,8 @@
+# Switch the power profile when the charger is unplugged or plugged in.
+# Game and lab work modes chose "performance" on purpose, so they are left alone
+# (config/hypr/scripts/work-mode.sh records the mode in /run/user/<uid>/work-mode).
+# Install: sudo install -m644 99-power-profile.rules /etc/udev/rules.d/ && sudo udevadm control --reload
+SUBSYSTEM=="power_supply", ENV{POWER_SUPPLY_TYPE}=="Mains", ENV{POWER_SUPPLY_ONLINE}=="0", \
+  RUN+="/bin/sh -c 'grep -qsx -e game -e lab /run/user/*/work-mode || /usr/bin/powerprofilesctl set power-saver'"
+SUBSYSTEM=="power_supply", ENV{POWER_SUPPLY_TYPE}=="Mains", ENV{POWER_SUPPLY_ONLINE}=="1", \
+  RUN+="/bin/sh -c 'grep -qsx -e game -e lab /run/user/*/work-mode || /usr/bin/powerprofilesctl set balanced'"

@@ -1,0 +1,10 @@
+[Unit]
+Description=Back up the home folder with restic to the external drive
+
+[Service]
+Type=oneshot
+# Override the drive's filesystem label with: systemctl --user edit restic-backup
+Environment=BACKUP_LABEL=BACKUP
+ExecStart=%h/.config/restic/backup.sh
+Nice=10
+IOSchedulingClass=idle

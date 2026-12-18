@@ -1,0 +1,8 @@
+# Per-project runtimes. Without a project pin, the system packages (pacman) are used.
+# https://mise.jdx.dev/configuration/settings.html
+
+[settings]
+# Honor version files other tools write, so existing projects keep working.
+idiomatic_version_file_enable_tools = ["node", "python", "java", "go"]
+# Show what mise is doing only when something goes wrong.
+quiet = true

@@ -1,0 +1,3 @@
+/* Concept C: shared neutrals and the wallpaper accent from config/theme/theme.py.
+ * adw-gtk3 reads these libadwaita color names. */
+@import url("../../.cache/theme/colors.css");

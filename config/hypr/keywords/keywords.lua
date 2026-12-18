@@ -2,6 +2,6 @@
 return {
     terminal = "ghostty",
     file_manager = "thunar",
-    menu = "walker",
+    menu = [[rofi -show drun -show-icons -icon-theme "Papirus-Dark"]],
     main_mod = "SUPER",
 }

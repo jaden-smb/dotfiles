@@ -1,4 +1,5 @@
 """Regression tests run with fake desktop commands and isolated home directories."""
+import re
 import json
 import os
 from pathlib import Path
@@ -9,7 +10,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 WALLPAPER = ROOT / 'config/hypr/scripts/wallpaper.sh'
-PICKER = ROOT / 'config/hypr/scripts/wofi-wallpaper-selector.sh'
+PICKER = ROOT / 'config/hypr/scripts/wallpaper-picker.sh'
 
 
 class DotfilesTests(unittest.TestCase):
@@ -40,12 +41,12 @@ if name == 'awww-daemon': pathlib.Path(os.environ['TEST_DAEMON']).touch()
 if name == 'awww' and args and args[0] == 'img': sys.exit(int(os.getenv('TEST_IMG_FAILURE', '0')))
 if name == 'wal': sys.exit(int(os.getenv('TEST_WAL_FAILURE', '0')))
 if name == 'magick': pathlib.Path(args[-1]).touch()
-if name == 'wofi':
+if name == 'rofi':
     pathlib.Path(os.environ['TEST_MENU']).write_text(sys.stdin.read())
     if os.getenv('TEST_CANCEL'): sys.exit(1)
     print(os.getenv('TEST_CHOICE', '1'))
 '''
-        for name in ['awww', 'awww-daemon', 'wal', 'hyprctl', 'pgrep', 'pkill', 'magick', 'wofi']:
+        for name in ['awww', 'awww-daemon', 'wal', 'hyprctl', 'pgrep', 'pkill', 'magick', 'rofi', 'swaync-client']:
             p = self.bin / name
             p.write_text(mock)
             p.chmod(0o755)
@@ -76,6 +77,11 @@ if name == 'wofi':
         cmds = self.commands()
         self.assertIn(['wal', '--cols16', '-n', '-e', '-q', '-i', str(image)], cmds)
         self.assertEqual(sum(c[0] == 'awww-daemon' for c in cmds), 1)
+        # A new wallpaper regenerates the theme tokens and reloads the apps.
+        tokens = json.loads((self.home / '.cache/theme/tokens.json').read_text())
+        self.assertRegex(tokens['accent'], r'^#[0-9a-f]{6}$')
+        self.assertIn(['hyprctl', 'reload'], cmds)
+        self.assertIn(['swaync-client', '--reload-css'], cmds)
         before = len(cmds)
         self.run_script(WALLPAPER, '--restore')
         restored = self.commands()[before:]
@@ -108,7 +114,7 @@ if name == 'wofi':
         self.assertEqual(self.state().read_text().strip(), str(second))
         menu = Path(self.env['TEST_MENU']).read_text().splitlines()
         self.assertEqual(len(menu), 3)
-        self.assertNotEqual(menu[1].split(':text:')[0], menu[2].split(':text:')[0])
+        self.assertNotEqual(menu[1].split('\x00icon\x1f')[1], menu[2].split('\x00icon\x1f')[1])
         self.run_script(WALLPAPER, '--random')
         self.assertIn(self.state().read_text().strip(), [str(first), str(second)])
         self.env['TEST_CANCEL'] = '1'
@@ -134,7 +140,8 @@ if name == 'wofi':
         saved = list((repo / '.backup').glob('*/**/old.conf'))
         self.assertEqual(len(saved), 1)
         self.assertEqual(saved[0].read_text(), 'old settings')
-        palette = Path(self.env['XDG_CACHE_HOME']) / 'wal/colors-rofi-dark.rasi'
+        palette = Path(self.env['XDG_CACHE_HOME']) / 'theme/tokens.json'
+        self.assertIn('"accent"', palette.read_text())
         palette.write_text('existing palette')
         backups = list((repo / '.backup').iterdir())
         self.run_script(repo / 'install.sh')
@@ -156,7 +163,7 @@ if name == 'wofi':
         self.assertIn('DRY RUN:', result.stdout)
         self.assertEqual((existing / 'custom.conf').read_text(), 'keep me')
         self.assertFalse((repo / '.backup').exists())
-        self.assertFalse((Path(self.env['XDG_CACHE_HOME']) / 'wal').exists())
+        self.assertFalse((Path(self.env['XDG_CACHE_HOME']) / 'theme').exists())
 
     def test_config_formats_and_shell_syntax(self):
         import tomllib
@@ -164,9 +171,29 @@ if name == 'wofi':
             json.loads(p.read_text())
         for p in (ROOT / 'config').rglob('*.toml'):
             tomllib.loads(p.read_text())
-        scripts = [ROOT / 'install.sh', *(ROOT / 'config').rglob('*.sh')]
+        scripts = [ROOT / 'install.sh', ROOT / 'doctor.sh', *(ROOT / 'config').rglob('*.sh'), *(ROOT / 'packages').glob('*.sh')]
         for p in scripts:
             subprocess.run(['bash', '-n', str(p)], check=True)
+
+    def test_referenced_scripts_exist(self):
+        # Keybinds, startup commands and bar modules must point at real, executable scripts.
+        patterns = [
+            (re.compile(r'\$\{XDG_CONFIG_HOME:-\$HOME/\.config\}/([\w/.-]+\.(?:sh|py))'), ''),
+            (re.compile(r'\$HOME/\.config/([\w/.-]+\.(?:sh|py))'), ''),
+            (re.compile(r'scripts \.\. "([\w.-]+\.(?:sh|py))'), 'hypr/scripts/'),
+        ]
+        sources = [p for ext in ('*.lua', '*.conf', '*.jsonc')
+                   for p in (ROOT / 'config').rglob(ext)]
+        found = set()
+        for source in sources:
+            text = source.read_text()
+            for pattern, prefix in patterns:
+                for name in pattern.findall(text):
+                    target = ROOT / 'config' / (prefix + name)
+                    found.add(target)
+                    self.assertTrue(target.is_file(), f'{source.relative_to(ROOT)} -> missing {prefix + name}')
+                    self.assertTrue(os.access(target, os.X_OK), f'{prefix + name} is not executable')
+        self.assertGreater(len(found), 10)
 
     def test_palette_templates(self):
         class Color:
@@ -185,29 +212,38 @@ if name == 'wofi':
         import ctypes.util
         from unittest.mock import patch
 
-        library = ctypes.util.find_library('lua5.4')
+        # Prefer Lua 5.5, which Hyprland 0.57 links against; fall back to 5.4.
+        library = ctypes.util.find_library('lua5.5') or ctypes.util.find_library('lua5.4')
         if not library:
-            self.skipTest('Lua 5.4 shared library is not installed')
+            self.skipTest('Lua 5.5 or 5.4 shared library is not installed')
         lib = ctypes.CDLL(library)
         lib.luaL_newstate.restype = ctypes.c_void_p
-        lib.luaL_openlibs.argtypes = [ctypes.c_void_p]
+        if hasattr(lib, 'luaL_openlibs'):
+            lib.luaL_openlibs.argtypes = [ctypes.c_void_p]
+            open_libs = lib.luaL_openlibs
+        else:
+            # Lua 5.5 turned luaL_openlibs into a macro over luaL_openselectedlibs(L, ~0, 0).
+            lib.luaL_openselectedlibs.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int]
+            open_libs = lambda state: lib.luaL_openselectedlibs(state, ~0, 0)
         lib.luaL_loadfilex.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p]
         lib.lua_pcallk.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_ssize_t, ctypes.c_void_p]
         lib.lua_tolstring.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p]
         lib.lua_tolstring.restype = ctypes.c_char_p
         lib.lua_close.argtypes = [ctypes.c_void_p]
-        palette = Path(self.env['XDG_CACHE_HOME']) / 'wal/colors-hyprland.conf'
-        fixtures = [('', 'rgba(33ccffee)', 'rgba(595959aa)'),
-                    ('$color2 = rgb(aabbcc)\n$color8 = rgba(112233ee)\n', 'rgb(aabbcc)', 'rgba(112233ee)'),
-                    ('$color2 = os.execute("false")\n$color8 = invalid\n', 'rgba(33ccffee)', 'rgba(595959aa)')]
-        for content, active, inactive in fixtures:
+        palette = Path(self.env['XDG_CACHE_HOME']) / 'theme/hyprland.conf'
+        fixtures = [('', 'rgba(6fa3efee)', 'rgba(5c6370aa)', 'jaden'),
+                    ('$accent = rgb(aabbcc)\n$inactive = rgba(112233ee)\n', 'rgb(aabbcc)', 'rgba(112233ee)', 'jaden'),
+                    ('$accent = os.execute("false")\n$inactive = invalid\n', 'rgba(6fa3efee)', 'rgba(5c6370aa)', 'jaden'),
+                    # Unknown hostnames, and names that are not plain words, use machines/default.lua.
+                    ('', 'rgba(6fa3efee)', 'rgba(5c6370aa)', 'no-such-host')]
+        for content, active, inactive, machine in fixtures:
             if content:
                 palette.parent.mkdir(parents=True, exist_ok=True)
                 palette.write_text(content)
-            with patch.dict(os.environ, dict(self.env, TEST_ACTIVE=active, TEST_INACTIVE=inactive)):
+            with patch.dict(os.environ, dict(self.env, TEST_ACTIVE=active, TEST_INACTIVE=inactive, DOTFILES_MACHINE=machine)):
                 state = lib.luaL_newstate()
                 try:
-                    lib.luaL_openlibs(state)
+                    open_libs(state)
                     # loadfile in the harness resolves the repository's relative modules.
                     old_cwd = Path.cwd()
                     try:

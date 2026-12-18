@@ -1,0 +1,17 @@
+<!--
+  Isolated lab network for security practice VMs.
+  No <forward> element: libvirt adds no routing or NAT, so VMs reach each other and
+  nothing beyond the lab. DNS is off because libvirt's dnsmasq would forward queries
+  to the host's resolvers. DHCP hands out addresses; use IPs, not names.
+  Define:  virsh -c qemu:///system net-define lab-network.xml
+-->
+<network>
+  <name>lab</name>
+  <bridge name="virbr-lab" stp="on" delay="0"/>
+  <dns enable="no"/>
+  <ip address="10.66.66.1" netmask="255.255.255.0">
+    <dhcp>
+      <range start="10.66.66.100" end="10.66.66.200"/>
+    </dhcp>
+  </ip>
+</network>

@@ -1,0 +1,51 @@
+# Paths that are caches, downloads or rebuildable toolchains. restic expands $HOME.
+
+# Caches and trash
+$HOME/.cache
+$HOME/.local/share/Trash
+$HOME/.hermes/cache
+
+# Package manager and build tool downloads
+$HOME/yay
+$HOME/.npm
+$HOME/.nvm
+$HOME/.gradle/caches
+$HOME/.gradle/wrapper
+$HOME/.m2/repository
+$HOME/.nuget/packages
+$HOME/.local/share/NuGet
+$HOME/.dotnet
+$HOME/go/pkg
+$HOME/.local/share/uv
+$HOME/.local/share/pipx
+
+# SDKs, editor plugins and app binaries that reinstall themselves
+$HOME/Android
+$HOME/.android/avd
+$HOME/.local/share/JetBrains
+$HOME/.local/share/nvim/lazy
+$HOME/.local/share/nvim/mason
+$HOME/.local/share/spotify-launcher
+$HOME/.local/share/claude/versions
+$HOME/.codex/packages
+$HOME/.hermes/tools
+
+# Browser and Electron caches inside profiles
+$HOME/.config/**/Cache
+$HOME/.config/**/Code Cache
+$HOME/.config/**/GPUCache
+$HOME/.config/**/DawnCache
+$HOME/.config/**/DawnGraphiteCache
+$HOME/.config/**/DawnWebGPUCache
+$HOME/.config/**/GrShaderCache
+$HOME/.config/**/ShaderCache
+$HOME/.config/**/Service Worker/CacheStorage
+$HOME/.config/**/Service Worker/ScriptCache
+
+# Project build output
+**/node_modules
+**/.venv
+**/__pycache__
+**/obj
+**/bin/Debug
+**/bin/Release

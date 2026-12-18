@@ -4,7 +4,7 @@
 }
 
 .notification-row .notification-background .notification {
-  background: rgba(30, 30, 46, 0.96);
+  background: alpha(@bg, 0.92);
   border: 1px solid @outline;
   border-radius: 14px;
   color: @foreground;
@@ -41,7 +41,7 @@
 
 .notification-row .notification-background .notification .notification-default-action .notification-content .text-box label {
   color: @foreground;
-  font-family: "JetBrains Mono Nerd Font";
+  font-family: Inter, "JetBrainsMono Nerd Font Propo", sans-serif;
   filter: none;
 }
 

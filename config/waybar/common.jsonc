@@ -1,7 +1,7 @@
 {
   "layer": "bottom",
   "position": "top",
-  "height": 44,
+  "height": 36,
   "spacing": 2,
   "exclusive": true,
   "gtk-layer-shell": true,
@@ -72,6 +72,20 @@
     "on-click-right": "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle",
     "on-scroll-up": "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 2%+",
     "on-scroll-down": "wpctl set-volume @DEFAULT_AUDIO_SINK@ 2%-"
+  },
+  "custom/mode": {
+    "exec": "\"${XDG_CONFIG_HOME:-$HOME/.config}/hypr/scripts/work-mode.sh\" status",
+    "on-click": "\"${XDG_CONFIG_HOME:-$HOME/.config}/hypr/scripts/work-mode.sh\" menu",
+    "return-type": "json",
+    "signal": 9,
+    "exec-on-event": false
+  },
+  "custom/eye-comfort": {
+    "exec": "\"${XDG_CONFIG_HOME:-$HOME/.config}/hypr/scripts/eye-comfort.sh\" status",
+    "on-click": "\"${XDG_CONFIG_HOME:-$HOME/.config}/hypr/scripts/eye-comfort.sh\" toggle",
+    "return-type": "json",
+    "signal": 8,
+    "exec-on-event": false
   },
   "custom/power": {
     "tooltip": false,

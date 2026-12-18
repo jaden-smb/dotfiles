@@ -3,7 +3,7 @@
 }
 
 .control-center {
-  background: rgba(17, 17, 27, 0.96);
+  background: alpha(@bg, 0.92);
   color: @foreground;
   border: 1px solid @outline;
   border-radius: 18px;

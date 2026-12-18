@@ -8,9 +8,9 @@ Personal configuration files for my Hyprland desktop on Arch Linux.
 |---|---|
 | Compositor | [Hyprland](https://hyprland.org) |
 | Terminal | [Ghostty](https://ghostty.org/) |
-| Shell | Zsh + Powerlevel10k |
+| Shell | Zsh + [Starship](https://starship.rs) |
 | Bar | [Waybar](https://github.com/Alexays/Waybar) |
-| Launcher | [Rofi](https://github.com/davatorium/rofi) / [Wofi](https://hg.sr.ht/~scoopta/wofi) |
+| Launcher | [Rofi](https://github.com/davatorium/rofi) (apps, run, wallpapers, clipboard, keybinds) |
 | Logout menu | [Wlogout](https://github.com/ArtsyMacaw/wlogout) |
 | Notifications | [Swaync](https://github.com/ErikReider/SwayNotificationCenter) |
 | File manager | Thunar |
@@ -83,13 +83,19 @@ Use current packages from your distribution for these components:
 |---|---|
 | Desktop | Hyprland, Hyprlock, hyprpolkitagent, xdg-desktop-portal-hyprland, xdg-desktop-portal |
 | Bar and notifications | Waybar, Swaync |
+| Eye Comfort Shield | `hyprsunset`, util-linux (`flock`) |
 | Audio controls | PipeWire, PipeWire PulseAudio (`pactl`), WirePlumber (`wpctl`), `pavucontrol` for the Waybar mixer |
-| Wallpaper and picker | `awww`, `awww-daemon`, ImageMagick 7 (`magick`), Wofi, pywal16 (`wal`), util-linux (`flock`) |
+| Wallpaper and picker | `awww`, `awww-daemon`, ImageMagick 7 (`magick`), Rofi, pywal16 (`wal`), util-linux (`flock`) |
 | Launchers and apps | Rofi with Wayland support, Ghostty, Thunar, Wlogout, Fcitx5, Kitty/Alacritty (optional) |
 | Current file defaults | Chromium, imv, Okular, VLC, LibreOffice Writer and Calc |
 | Screenshots and controls | `grim`, `slurp`, `wl-copy`, `brightnessctl`, `playerctl`, `jq` |
-| Shell | Zsh, Oh My Zsh, Powerlevel10k, `eza`, `zoxide`, Fastfetch |
+| Shell | `zsh`, `zsh-autosuggestions`, `zsh-syntax-highlighting`, `starship`, `mise`, `atuin`, `fzf`, `eza`, `zoxide`, Fastfetch |
 | Thunar archive action | `libarchive` (`bsdtar`), `zenity`, Python 3 |
+
+Install Eye Comfort Shield's backend with `sudo pacman -S --needed hyprsunset`.
+The moon beside the Waybar power button toggles a 4300 K tint on all Hyprland
+outputs. Hyprland restores the saved setting at login. After adding the config
+to a running session, reload Waybar with `pkill -USR2 -x waybar`.
 
 Install **awww** using your distribution's package if available, or follow its
 [upstream build instructions](https://codeberg.org/LGFae/awww#build). Both the
@@ -97,7 +103,7 @@ client and daemon must be in `PATH`. It replaces the archived `swww` project.
 For the palette generator, the upstream-supported pipx installation is:
 
 ```bash
-sudo pacman -Syu imagemagick wofi rofi python-pipx
+sudo pacman -Syu imagemagick rofi python-pipx
 pipx install pywal16
 pipx ensurepath
 ```
@@ -164,7 +170,7 @@ saves the selected absolute path only after the image has been applied.
 
 ### Choose or randomize a wallpaper
 
-Press **Super+A** to open the Wofi thumbnail picker. Select an image, or select
+Press **Super+A** to open the Rofi thumbnail picker. Select an image, or select
 **Random wallpaper**. Escape closes the picker without changing the selection.
 You can also use the commands directly:
 
@@ -176,13 +182,13 @@ bash "$HOME/.config/hypr/scripts/wallpaper.sh" "$HOME/Pictures/Wallpapers/my wal
 bash "$HOME/.config/hypr/scripts/wallpaper.sh" --random
 
 # Open the thumbnail picker.
-bash "$HOME/.config/hypr/scripts/wofi-wallpaper-selector.sh"
+bash "$HOME/.config/hypr/scripts/wallpaper-picker.sh"
 ```
 
 To use a different image directory for a command:
 
 ```bash
-WALLPAPER_DIR="$HOME/Other Wallpapers" bash "$HOME/.config/hypr/scripts/wofi-wallpaper-selector.sh"
+WALLPAPER_DIR="$HOME/Other Wallpapers" bash "$HOME/.config/hypr/scripts/wallpaper-picker.sh"
 ```
 
 For a permanent directory change, set `hl.env("WALLPAPER_DIR", "/absolute/path")`
@@ -195,16 +201,13 @@ Hyprland calls `wallpaper.sh --restore` at login. It restores the path saved in
 selection exists, it tries `~/Pictures/Wallpapers/default.jpg`. Keep the selected
 image in place; moving or deleting it prevents restoration.
 
-The desktop wallpaper is handled by **awww**. Pywal16 generates palettes in
-`~/.cache/wal`, including the tracked templates for Hyprland borders and Rofi.
-Kitty and Alacritty read the generated terminal palettes. The bar and notification
-center keep their existing themes. The Lua color loader uses fallback border
-colors if no palette exists. [Pywal template documentation](https://github.com/eylles/pywal16/wiki/User-Template-Files).
+The desktop wallpaper is handled by **awww**. Pywal16 extracts a palette into
+`~/.cache/wal`, and `config/theme/theme.py` turns it into the desktop theme
+(see [Theme](#theme)).
 
-The scripts honor `XDG_CACHE_HOME` and `XDG_STATE_HOME`. Rofi and terminal imports
-use `~/.cache/wal` by default; update their import paths if you relocate the palette
-cache. If you clear that cache or edit a template, run `wallpaper.sh IMAGE` again
-with your selected image to regenerate the palettes. Wallpaper state is kept
+The scripts honor `XDG_CACHE_HOME` and `XDG_STATE_HOME`. If you clear the cache,
+run `wallpaper.sh IMAGE` again with your selected image, or `theme.py` alone to
+restore the default accent. Wallpaper state is kept
 outside the cache, and restoration does not regenerate colors on every login.
 
 Hyprlock uses a blurred screenshot of the current desktop. Changing a desktop
@@ -238,13 +241,16 @@ The virtual tablet monitor script does this automatically.
 ```
 dotfiles/
 ├── install.sh
+├── doctor.sh        # read-only health check (monthly)
+├── packages/        # recorded package lists and their installer
 ├── config/          # mirrors ~/.config
 │   ├── hypr/        # Hyprland Lua config + Hyprlock + scripts
+│   │   └── machines/ # per-machine monitors and workspaces (<hostname>.lua, default.lua)
 │   ├── ghostty/     # default terminal: cool blue palette, 95% opacity
 │   ├── kitty/       # optional terminal
 │   ├── waybar/      # status bar
 │   ├── rofi/        # app launcher
-│   ├── wofi/        # wallpaper picker launcher
+│   ├── theme/       # theme generator: one accent, fixed neutrals
 │   ├── wlogout/     # logout screen
 │   ├── swaync/      # notification center
 │   ├── wal/         # tracked palette templates
@@ -252,6 +258,8 @@ dotfiles/
 │   ├── Thunar/      # archive action and helper
 │   ├── zed/         # editor preferences
 │   ├── zsh/         # Zsh config (ZDOTDIR)
+│   ├── mise/        # per-project runtime versions
+│   ├── restic/      # daily home backup to an external drive
 │   ├── alacritty/   # secondary terminal
 │   ├── gtk-3.0/
 │   ├── gtk-4.0/
@@ -263,6 +271,74 @@ dotfiles/
     ├── .zshenv      # sets ZDOTDIR=~/.config/zsh
     └── .zshrc
 ```
+
+## Theme
+
+Concept C, "Adaptive Hybrid": fixed dark neutrals with one accent taken from the
+wallpaper. `config/theme/theme.py` picks the most colorful pywal color and adjusts
+it until it reaches 4.5:1 contrast (WCAG AA) on the background, so any wallpaper
+stays readable. Grayscale wallpapers fall back to `#6fa3ef`.
+
+It writes `~/.cache/theme/` and every app imports from there:
+
+| File | Used by |
+|---|---|
+| `colors.css` | Waybar, swaync, GTK 3 (`adw-gtk3-dark`) and GTK 4 via `gtk.css` |
+| `rofi.rasi` | Rofi |
+| `ghostty` | Ghostty (`config-file`; terminal colors stay fixed, the cursor follows the accent) |
+| `hyprland.conf` | Hyprland borders (`colors.lua`) |
+| `tokens.json` | Reference |
+
+Hyprland runs it at login before Waybar; `wallpaper.sh` runs it with `--reload`
+after each wallpaper change. Edit `NEUTRALS`, `STATUS` or `ANSI` in `theme.py` to
+change the base, then run `python3 ~/.config/theme/theme.py --reload`.
+Waybar, swaync and GTK import the file relatively (`../../.cache/theme/`), which
+assumes the default `~/.config` and `~/.cache` locations.
+
+Fonts and icons: Inter (UI), JetBrains Mono Nerd Font (terminal and icons),
+Papirus-Dark icons, Adwaita cursor. Blur is used for the bar, launcher and
+notifications; text-heavy windows stay at least 92% opaque.
+
+## Maintenance
+
+### Packages
+
+`packages/` records every explicitly installed package, grouped by source:
+`official.txt` (core and extra), `third-party.txt` (`repo/name` for repositories
+added to `pacman.conf`, such as devkitPro) and `aur.txt`.
+
+```bash
+packages/update.sh              # after installing or removing software; commit the diff
+packages/install.sh --dry-run   # on a fresh system, then without --dry-run
+```
+
+### Machine-specific settings
+
+Monitors and workspace placement live in `config/hypr/machines/<hostname>.lua`
+(this laptop is `jaden.lua`). A machine without its own file uses `default.lua`,
+which places every monitor automatically. Set `DOTFILES_MACHINE=name` in the
+environment to choose a file other than the hostname. Waybar's `output` names in
+`config/waybar/config.jsonc`, `gtk-3.0/bookmarks` and `mimeapps.list` also
+reflect this machine; review them on a new one.
+
+### Monthly check
+
+`bash doctor.sh` changes nothing. It reports pending updates, orphans,
+`.pacnew` files, failed units, a kernel that needs a reboot, package lists that
+no longer match the system, unlinked or broken configuration, Hyprland config
+errors, missing commands the desktop runs, and the age of the last backup. It
+exits 1 when something needs attention. Typical fixes:
+
+| Report | Fix |
+|---|---|
+| Updates available | `yay -Syu`, then reboot after kernel updates |
+| `.pacnew` files | `sudo pacdiff` |
+| Orphans | review `pacman -Qdt`, then `sudo pacman -Rns $(pacman -Qdtq)` |
+| Package lists differ | `packages/update.sh` and commit |
+| Last backup is old | plug in the `BACKUP` drive; the timer runs within the day |
+
+The pacman cache and mirror list maintain themselves (`paccache.timer`,
+`reflector.timer`).
 
 ## Hyprland keybindings
 
@@ -277,9 +353,13 @@ dotfiles/
 | Super + D | App launcher (Rofi drun) |
 | Super + R | Command runner (Rofi run) |
 | Super + W | Browser picker (Rofi) |
-| Super + A | Wallpaper selector (Wofi) |
+| Super + A | Wallpaper picker (Rofi) |
+| Super + N | Notification center |
+| Super + Shift + V | Clipboard history |
+| Super + Shift + C | Color picker (copies hex) |
+| Super + F1 | Searchable list of all keybindings |
+| Super + F12 | Work mode menu (normal, focus, media, game, lab) |
 | Super + M | Logout screen (Wlogout) |
-| Super + Shift + M | YouTube Music |
 | Super + L | Lock screen |
 
 ### Window management
@@ -291,6 +371,9 @@ dotfiles/
 | Super + F | Toggle fullscreen |
 | Super + P | Toggle pseudo-tiling (dwindle) |
 | Super + J | Toggle split direction (dwindle) |
+| Super + T | Toggle global tiling / floating mode |
+| Super + Shift + Arrow keys | Move window |
+| Super + Ctrl + Arrow keys | Resize window (hold to repeat) |
 
 ### Focus
 
@@ -321,6 +404,7 @@ dotfiles/
 |---|---|
 | Print | Full-screen screenshot → `~/Pictures/Screenshots/` + clipboard |
 | Super + B | Region screenshot → `~/Pictures/Screenshots/` + clipboard |
+| Super + Shift + R | Start / stop recording a region → `~/Videos/Recordings/` |
 
 ### Media & hardware keys
 
@@ -346,6 +430,9 @@ dotfiles/
 
 - `config/gh/hosts.yml` is excluded (contains local account info). Re-authenticate with `gh auth login` after a fresh install.
 - Zsh uses `ZDOTDIR=~/.config/zsh` — the real config lives in `config/zsh/`, not `~/`.
+- Make zsh the login shell with `chsh -s /usr/bin/zsh`; terminals open the login shell.
+  Projects pin runtimes with `mise use node@22` (or an existing `.nvmrc`); without a pin,
+  the pacman-installed runtimes are used.
 - The live default browser is Chromium. The current MIME defaults open images
   with imv, PDFs with Okular, and videos with VLC. The browser picker still
   offers Brave and other installed browsers; the YouTube Music shortcut,
@@ -416,6 +503,77 @@ GRUB has a resume device and offset, and `/etc/fstab` mounts the swap file.
 it calculates the resume values for the machine where it runs. The installer
 does not run it. Review the script and use it only on an ext4 root with GRUB
 and the systemd initramfs hook.
+
+### Backups
+
+`config/restic/` backs up `$HOME` to a restic repository on an external drive
+with the filesystem label `BACKUP`. Caches, SDKs, package downloads and build
+output are skipped (`excludes.txt`). A user timer runs it daily, and at the next
+boot if the laptop was off. Without the drive it logs a skip and exits.
+Snapshots are kept 7 daily, 4 weekly and 12 monthly; on Sundays it also re-reads
+5% of the data to verify the repository.
+
+The repository password lives in the desktop keyring, not on disk. Keep a
+copy in a password manager too: without it the backup cannot be restored.
+
+```bash
+# Once: label the drive BACKUP (or override BACKUP_LABEL with
+# `systemctl --user edit restic-backup`), then store the password and create the repository.
+secret-tool store --label='restic home backup' service restic repository home-backup
+~/.config/restic/backup.sh init
+
+# Enable the timer (the installer links the folder but does not enable units).
+systemctl --user link ~/.config/restic/restic-backup.service
+systemctl --user enable --now ~/.config/restic/restic-backup.timer
+
+# Run now, then inspect.
+systemctl --user start restic-backup && journalctl --user -u restic-backup -e
+~/.config/restic/backup.sh snapshots
+~/.config/restic/backup.sh restore latest --target /tmp/restore --include ~/Documents
+```
+
+Docker volumes (for example database data) are outside `$HOME` and are not
+included; dump them into `~/Documents` with `pg_dump` if they matter.
+
+### Security lab VMs
+
+`system/libvirt/lab-network.xml` defines `lab`, an isolated libvirt network
+(`10.66.66.0/24`, DHCP from `.100`). It has no forwarding or NAT, so lab VMs reach
+each other and nothing else; DNS is off so queries cannot leak to the host's
+resolvers. Run practice targets and attack tools inside VMs on this network,
+not on the host.
+
+```bash
+virsh -c qemu:///system net-define system/libvirt/lab-network.xml
+virsh -c qemu:///system net-autostart lab && virsh -c qemu:///system net-start lab
+```
+
+In virt-manager, attach each VM's network card to **Virtual network 'lab'**. To
+update a VM, switch its card to `default` (NAT, internet) and back. With 8 GB of
+RAM, run one or two VMs at about 2 GB each. Requires the `libvirt` group.
+
+### Work modes
+
+`config/hypr/scripts/work-mode.sh` switches presets at runtime. Nothing is written
+to the config files, and **normal** (or a reboot) returns to them. Choose a mode
+with **Super+F12** or by clicking the bar indicator, which appears only outside
+normal mode. You can also run `work-mode.sh focus` directly.
+
+| Mode | Power profile | Notifications | Idle lock and screen off | Other |
+|---|---|---|---|---|
+| normal | balanced, power-saver on battery | on | on | configured effects |
+| focus | as normal | do not disturb | on | |
+| media | as normal | do not disturb | off | |
+| game | performance | do not disturb | off | animations, blur and shadows off |
+| lab | performance | on | on | starts the `lab` network and virt-manager |
+
+`system/udev/99-power-profile.rules` switches to power-saver when the charger is
+unplugged and back to balanced when it is plugged in, except in game and lab mode:
+
+```bash
+sudo install -m644 system/udev/99-power-profile.rules /etc/udev/rules.d/
+sudo udevadm control --reload
+```
 
 ### Fresh install checklist
 

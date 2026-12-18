@@ -1,0 +1,10 @@
+brave-bin
+claude-desktop
+google-chrome
+hollywood
+rider
+sddm-silent-theme
+teams-for-linux
+vesktop-bin
+wlogout
+yay

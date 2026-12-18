@@ -1,19 +1,20 @@
 #!/usr/bin/env bash
+# Pick a wallpaper from a rofi thumbnail grid; wallpaper.sh applies it and restyles the desktop.
 set -euo pipefail
 
 wallpaper_dir="${WALLPAPER_DIR:-$HOME/Pictures/Wallpapers}"
 cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/wallpaper-selector"
-config_dir="${XDG_CONFIG_HOME:-$HOME/.config}"
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
-for tool in wofi magick sha256sum; do
+for tool in rofi magick sha256sum; do
     command -v "$tool" >/dev/null || { printf 'Wallpaper picker: missing %s\n' "$tool" >&2; exit 1; }
 done
 [[ -d "$wallpaper_dir" ]] || { printf 'Add images to %s first.\n' "$wallpaper_dir" >&2; exit 1; }
 mapfile -d '' -t images < <(find "$wallpaper_dir" -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' \) -print0 | sort -z)
 ((${#images[@]})) || { printf 'No wallpapers in %s\n' "$wallpaper_dir" >&2; exit 1; }
 mkdir -p "$cache_dir"
-entries=('Random wallpaper')
+labels=('Random wallpaper')
+thumbnails=('')
 choices=('')
 for image in "${images[@]}"; do
     # The menu is line-based; don't misinterpret unusual names as extra entries.
@@ -23,13 +24,28 @@ for image in "${images[@]}"; do
     if [[ ! -f "$thumbnail" || "$image" -nt "$thumbnail" ]]; then
         magick "${image}[0]" -thumbnail '250x141^' -gravity center -extent 250x141 "$thumbnail" || continue
     fi
-    entries+=("img:$thumbnail:text:${image#"$wallpaper_dir"/}")
+    labels+=("${image#"$wallpaper_dir"/}")
+    thumbnails+=("$thumbnail")
     choices+=("$image")
 done
-# A line number maps directly to the original file, even with duplicate basenames.
-if ! selected=$(printf '%s\n' "${entries[@]}" | wofi --dmenu --allow-images --no-custom-entry \
-    --define=dmenu-print_line_num=true --cache-file=/dev/null --sort-order=default \
-    --conf="$config_dir/wofi/wallpaper.conf" --style="$config_dir/wofi/wallpaper.css"); then
+# A row index maps directly to the original file, even with duplicate basenames.
+grid='window { width: 860px; } listview { columns: 3; lines: 3; }
+element { orientation: vertical; padding: 8px; }
+element-icon { size: 230px; } element-text { horizontal-align: 0.5; }'
+menu() {
+    # rofi's dmenu icon protocol: label, NUL, "icon", unit separator, path.
+    # Bash strings cannot hold NUL, so printf emits it here.
+    local i
+    for i in "${!labels[@]}"; do
+        if [[ -n ${thumbnails[i]} ]]; then
+            printf '%s\0icon\x1f%s\n' "${labels[i]}" "${thumbnails[i]}"
+        else
+            printf '%s\n' "${labels[i]}"
+        fi
+    done
+}
+if ! selected=$(menu | rofi -dmenu -i -p Wallpaper -show-icons \
+    -no-custom -format i -theme-str "$grid"); then
     exit 0
 fi
 [[ "$selected" =~ ^[0-9]+$ ]] || exit 0
