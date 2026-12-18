@@ -141,7 +141,8 @@ Install these packages separately from the dotfiles. Check coverage with
 - Hyprlock captures and blurs the desktop directly; Super+L no longer requires an
   untracked lock-screen script. Wlogout uses the same locker.
 - Zsh loads the shared `aliasrc`, uses `eza`, creates its history directory, and
-  skips optional tools that are absent. Fastfetch replaces the Neofetch config.
+  skips optional tools that are absent. Fastfetch replaces the Neofetch config;
+  its greeting picks a layout for the window width (see "Terminal greeting").
 - The installer discovers the configs present in the repository and seeds a
   fallback Rofi palette without overwriting an existing generated palette.
   GTK, Qt, Hyprpanel, and the existing desktop themes remain available; Hyprpanel
@@ -254,10 +255,10 @@ dotfiles/
 │   ├── wlogout/     # logout screen
 │   ├── swaync/      # notification center
 │   ├── wal/         # tracked palette templates
-│   ├── fastfetch/   # system information
+│   ├── fastfetch/   # system information: full, medium, narrow and minimal layouts
 │   ├── Thunar/      # archive action and helper
 │   ├── zed/         # editor preferences
-│   ├── zsh/         # Zsh config (ZDOTDIR)
+│   ├── zsh/         # Zsh config (ZDOTDIR); fastfetch.zsh holds the ff commands
 │   ├── mise/        # per-project runtime versions
 │   ├── restic/      # daily home backup to an external drive
 │   ├── alacritty/   # secondary terminal
@@ -459,6 +460,71 @@ The pacman cache and mirror list maintain themselves (`paccache.timer`,
 - Neovim is maintained separately at `~/.config/nvim` in the `nvim-config`
   repository. `install.sh` does not link or replace it.
 
+### Terminal greeting
+
+New shells print the medium layout with Rimuru (or the text layout in narrow
+windows); `ff` prints the largest layout that fits the terminal.
+
+| Layout | Needs | Measured | Shows |
+| --- | --- | --- | --- |
+| Full | 100 columns | ~88 | Rimuru 40x14 cells, host, displays, theme, terminal, font, CPU, GPU, memory, 2-row palette |
+| Medium | 54 columns | ~49 | Rimuru 17x6 cells, OS, kernel, uptime, packages, WM, short CPU, memory, compact palette |
+| Narrow | 34 columns | ~29 | OS, kernel, uptime, short CPU, memory; no image or palette |
+| Minimal | 33 columns | ~29 | OS, kernel, uptime, memory |
+
+Below 33 columns nothing is printed. Each threshold is calculated, not tuned:
+logo area (padding + image or ASCII logo) + label column + value budget + a
+2-column margin. Every value is cut to its budget with fastfetch's `{value:-N}`
+truncation, so long CPU or monitor names, extra displays, many packages or a
+long uptime cannot widen a layout; the tests check every format string against
+its budget and render every layout. The short CPU name (`Intel i5-1035G1 (8T)`)
+comes from `config/fastfetch/cpu-short.awk`. Keys use the wallpaper accent from
+the theme tokens (ANSI blue without them); the palette is the terminal's own ANSI colors.
+
+**Resizing.** Two different things happen in a tiled Ghostty window:
+
+1. *Rendering at the right width.* `ff` and the greeting ask the terminal for its
+   size (`stty size`) instead of trusting `$COLUMNS`, which zsh only updates at
+   the prompt: a shell started while Hyprland is still tiling its new window,
+   or busy when a split happens, would otherwise pick a layout for the old width.
+2. *Resizing after rendering.* Fastfetch output is static text plus an image.
+   When Hyprland later narrows the window below a layout's width, Ghostty
+   rewraps the printed lines, so the text slides under the image and the
+   palette breaks. Neither Ghostty nor Fastfetch can redraw old output, and
+   redrawing on SIGWINCH would mean clearing the screen or scrollback, so this
+   setup does not try. Instead the greeting stops at the medium layout
+   (Rimuru, 49 columns), which survives one split of a full-width window, and
+   uses the narrow text layout where medium does not fit; `ff-full` is printed
+   only when you ask. `FF_GREETING=narrow` makes every greeting text-only. To redraw after a resize, run
+   `ff` again; it only appends (press Ctrl+L first for a clean screen; the
+   scrollback is kept).
+
+**Image.** The logo is `~/Pictures/logos/rimuru.png` (not tracked; change it with
+`FF_LOGO`), sent through the Kitty graphics protocol with the PNG data inline,
+so it shows both in Ghostty directly and inside herdr panes (herdr draws Kitty
+images itself; its `[terminal] kitty_graphics` setting, on by default, must stay
+on). Fastfetch's own `kitty-direct` sends only a file path, which herdr does not
+draw, and its `kitty` type waits two seconds for a terminal reply, so `ff`
+builds the escape sequence once with `base64`, keeps it in
+`~/.cache/fastfetch-logo/` (rebuilt when the PNG changes; the PNG is only read)
+and passes it to fastfetch as a `raw` logo. The terminal stretches the image to
+the cell box it is given, so the boxes in `config/zsh/fastfetch.zsh` match the
+image's 1.36:1 shape in Ghostty's 10x21 px cells (within 1%). Fastfetch's
+`--logo-position top` leaves a four-line gap under an image, so narrow
+terminals get no image rather than a stacked one. Over SSH, inside tmux or
+Zellij, when piped, or when the file is missing, full and medium use the Arch
+ASCII logo.
+
+Commands:
+
+- `ff` prints the layout that fits now; `ff-full`, `ff-medium`, `ff-narrow` and
+  `ff-minimal` force one (a layout too wide for the window is clipped, not
+  wrapped). `ff-compact` is the old name of `ff-medium`. Extra arguments go to
+  fastfetch.
+- `FF_GREETING=full|medium|narrow|minimal|off` (for example in `~/.zshenv`)
+  sets the largest greeting layout on one machine; the default is `medium`.
+  `FF_LOGO=''` keeps the ASCII logo.
+
 ### Power and lid settings
 
 The current system uses `system/zram/zram-generator.conf` to create a zstd zram
@@ -602,6 +668,6 @@ python3 -m unittest discover -s tests -v
 
 They use temporary home directories and fake desktop commands to check installer
 backups, repeat installation, wallpaper persistence/failures, picker cancellation,
-and config syntax. With a Lua 5.4 library installed, the suite also loads the Lua
+config syntax, and the Fastfetch layout choice by terminal width. With a Lua 5.4 library installed, the suite also loads the Lua
 modules against a simulated Hyprland API. These checks do not replace checking
 `hyprctl configerrors`, locking the session, and testing the bar on the actual desktop.

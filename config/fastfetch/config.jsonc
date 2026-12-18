@@ -1,8 +1,111 @@
 {
   "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
+  "logo": {
+    "type": "builtin",
+    "source": "arch",
+    "color": {
+      "1": "blue",
+      "2": "blue"
+    },
+    "padding": {
+      "left": 1,
+      "right": 3
+    }
+  },
+  "display": {
+    "separator": "",
+    "key": {
+      "width": 11
+    },
+    "size": {
+      "ndigits": 1
+    },
+    "color": {
+      "keys": "blue",
+      "title": "blue",
+      "separator": "90"
+    }
+  },
   "modules": [
-    "title", "separator", "os", "host", "kernel", "uptime", "packages",
-    "shell", "display", "de", "wm", "wmtheme", "theme", "icons",
-    "terminal", "terminalfont", "cpu", "gpu", "memory", "colors"
+    {
+      "type": "title",
+      "format": "{user-name:-19}@{host-name:-19}"
+    },
+    "separator",
+    {
+      "type": "os",
+      "format": "{name:-26} {arch:-10}"
+    },
+    {
+      "type": "host",
+      "format": "{name:-43}"
+    },
+    {
+      "type": "kernel",
+      "format": "{sysname:-8} {release:-30}"
+    },
+    {
+      "type": "uptime",
+      "format": "{formatted:-43}"
+    },
+    {
+      "type": "packages",
+      "format": "{all}{?pacman} (pacman){?}{?flatpak-all}, {flatpak-all} flatpak{?}"
+    },
+    {
+      "type": "shell",
+      "format": "{pretty-name:-14} {version:-14}"
+    },
+    {
+      "type": "display",
+      "key": "Display",
+      "format": "{width}x{height} {refresh-rate}Hz, {name:-12} ({type})"
+    },
+    {
+      "type": "wm",
+      "key": "WM",
+      "format": "{pretty-name:-16} {version:-10} ({protocol-name:-8})"
+    },
+    {
+      "type": "theme",
+      "format": "{theme2:-43}"
+    },
+    {
+      "type": "icons",
+      "format": "{icons2:-43}"
+    },
+    {
+      "type": "terminal",
+      "format": "{pretty-name:-16} {version:-20}"
+    },
+    {
+      "type": "terminalfont",
+      "key": "Font",
+      "format": "{name:-30} ({size}pt)"
+    },
+    {
+      "type": "cpu",
+      "format": "{name:-30} ({cores-logical}T)"
+    },
+    {
+      "type": "gpu",
+      "format": "{name:-43}"
+    },
+    {
+      "type": "memory",
+      "format": "{used} / {total} ({percentage})"
+    },
+    "break",
+    {
+      "type": "colors",
+      "symbol": "block",
+      "block": {
+        "width": 3,
+        "range": [
+          0,
+          15
+        ]
+      }
+    }
   ]
 }
