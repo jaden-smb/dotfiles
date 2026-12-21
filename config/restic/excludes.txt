@@ -6,7 +6,6 @@ $HOME/.local/share/Trash
 $HOME/.hermes/cache
 
 # Package manager and build tool downloads
-$HOME/yay
 $HOME/.npm
 $HOME/.nvm
 $HOME/.gradle/caches
@@ -20,9 +19,9 @@ $HOME/.local/share/uv
 $HOME/.local/share/pipx
 
 # SDKs, editor plugins and app binaries that reinstall themselves
-$HOME/Android
+$HOME/Android/Sdk
 $HOME/.android/avd
-$HOME/.local/share/JetBrains
+$HOME/.local/share/JetBrains/Toolbox/apps
 $HOME/.local/share/nvim/lazy
 $HOME/.local/share/nvim/mason
 $HOME/.local/share/spotify-launcher

@@ -35,12 +35,29 @@ hl.env("XCURSOR_THEME", "Adwaita")
 hl.env("XCURSOR_SIZE", "24")
 hl.env("HYPRCURSOR_SIZE", "24")
 
--- These permissions take effect after restarting Hyprland.
+-- Screen capture and plugin permissions. Hyprland applies them on config
+-- reload to new clients; log out and back in so running clients are rechecked too.
+-- Rules match the client's full binary path as a regex; the first match wins.
+-- A capture client without a rule triggers an allow/deny prompt from
+-- hyprland-dialog (hyprland-guiutils). Without that helper, Hyprland turns
+-- enforcement off, so doctor.sh checks for it.
+-- gpu-screen-recorder (record.sh) captures through gsr-kms-server, which
+-- bypasses these rules; see the README "Screen capture permissions" section.
 hl.permission({ binary = "/usr/(bin|local/bin)/grim", type = "screencopy", mode = "allow" })
+-- Browser and app screen sharing goes through the portal, which shows its own picker.
 hl.permission({ binary = "/usr/(lib|libexec|lib64)/xdg-desktop-portal-hyprland", type = "screencopy", mode = "allow" })
+hl.permission({ binary = "/usr/(bin|local/bin)/hyprpicker", type = "screencopy", mode = "allow" })
+-- The lock screen draws a solid background (hyprlock.conf disable_screencopy).
+-- Deny capture too, so a later config change cannot show the desktop behind the lock.
+hl.permission({ binary = "/usr/(bin|local/bin)/hyprlock", type = "screencopy", mode = "deny" })
+-- The optional tablet monitor (monitors.sh) asks each time WayVNC starts.
+hl.permission({ binary = "/usr/(bin|local/bin)/wayvnc", type = "screencopy", mode = "ask" })
 hl.permission({ binary = "/usr/(bin|local/bin)/hyprpm", type = "plugin", mode = "allow" })
 
-hl.config({ ["ecosystem.no_update_news"] = true })
+hl.config({
+    ["ecosystem.no_update_news"] = true,
+    ["ecosystem.enforce_permissions"] = true,
+})
 
 -- Appearance, layout and input settings.
 hl.config({
@@ -126,9 +143,9 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("QT_QPA_PLATFORMTHEME=gtk3 /usr/lib/hyprpolkitagent/hyprpolkitagent")
     hl.exec_cmd([[if [ -x "$HOME/Scripts/battery-checknow" ]; then "$HOME/Scripts/battery-checknow"; fi]])
     hl.exec_cmd([["${XDG_CONFIG_HOME:-$HOME/.config}/hypr/scripts/eye-comfort.sh" restore]])
-    -- Record clipboard history (text and images) for SUPER+SHIFT+V.
-    hl.exec_cmd("wl-paste --type text --watch cliphist store")
-    hl.exec_cmd("wl-paste --type image --watch cliphist store")
+    -- Record clipboard history (text and images) for SUPER+SHIFT+V, unless Lab
+    -- mode paused it. The import runs first, so the watchers get this session's display.
+    hl.exec_cmd([[dbus-update-activation-environment --systemd WAYLAND_DISPLAY && bash "${XDG_CONFIG_HOME:-$HOME/.config}/hypr/scripts/clipboard.sh" start]])
 end)
 
 hl.window_rule({

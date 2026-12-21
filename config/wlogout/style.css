@@ -1,10 +1,8 @@
-@import '../../.cache/wal/colors-waybar.css';
-
-@define-color menu_focus mix(#c2d5ff, @color12, 0.30);
+@define-color menu_focus #c2d5ff;
 
 window {
     background-color: rgba(13, 17, 23, 0.74);
-    font-family: "Adwaita Sans", sans-serif;
+    font-family: Inter, "Adwaita Sans", sans-serif;
     font-size: 14px;
     font-weight: 600;
 }
@@ -43,12 +41,12 @@ button:focus {
     background-image: url("./icons/lock.png");
 }
 
-#suspend {
+#sleep {
     background-image: url("./icons/suspend.png");
 }
 
 #hibernate {
-    background-image: url("./icons/sleep.png");
+    background-image: url("./icons/hibernate.png");
 }
 
 #logout {

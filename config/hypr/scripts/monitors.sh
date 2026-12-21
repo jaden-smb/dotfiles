@@ -1,9 +1,31 @@
 #!/bin/sh
+# Optional tablet monitor: a headless Hyprland output served by WayVNC.
+#
+# WayVNC listens on loopback only (127.0.0.1:5901) and never on the network.
+# The tablet reaches it through an authenticated private channel, for example:
+#   USB (Android):  adb reverse tcp:5901 tcp:5901   then connect to localhost:5901
+#   SSH tunnel:     ssh -N -L 5901:127.0.0.1:5901 user@this-host
+# WayVNC must also require its own login with encryption: the config file
+# (default ~/.config/wayvnc/config) needs enable_auth=true and either
+# rsa_private_key_file (RSA-AES) or certificate_file/private_key_file (TLS).
+# This script never installs WayVNC, and starts it only when you toggle the tablet.
 
 MON="tablet"
-PID_FILE="/tmp/wayvnc_pid"
+ADDRESS="127.0.0.1"
+PORT="5901"
+PID_FILE="${XDG_RUNTIME_DIR:?}/wayvnc-tablet.pid"
+WAYVNC_CONFIG="${WAYVNC_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/wayvnc/config}"
 RES="1920x1280@60"
 SCALE="1"
+
+notify_error() { hyprctl notify -1 6000 "rgb(e06c75)" "$1"; }
+
+# Succeeds when the WayVNC config requires an authenticated, encrypted login.
+auth_configured() {
+    [ -r "$WAYVNC_CONFIG" ] || return 1
+    grep -Eq '^[[:space:]]*enable_auth[[:space:]]*=[[:space:]]*true[[:space:]]*$' "$WAYVNC_CONFIG" || return 1
+    grep -Eq '^[[:space:]]*(rsa_private_key_file|certificate_file)[[:space:]]*=' "$WAYVNC_CONFIG"
+}
 
 # Function: Show the position menu
 choose_position() {
@@ -17,7 +39,11 @@ EXISTS=$(hyprctl monitors | grep "$MON")
 if [ -z "$EXISTS" ]; then
     # Without wayvnc the headless output would be left behind with nothing to show it.
     if ! command -v wayvnc >/dev/null; then
-        hyprctl notify -1 5000 "rgb(e06c75)" "Install wayvnc to use the tablet monitor"
+        notify_error "Install wayvnc to use the tablet monitor"
+        exit 1
+    fi
+    if ! auth_configured; then
+        notify_error "Tablet monitor needs WayVNC login and encryption: set enable_auth and a key in $WAYVNC_CONFIG"
         exit 1
     fi
     hyprctl output create headless "$MON"
@@ -56,18 +82,20 @@ if [ -z "$EXISTS" ]; then
     # Remove "auto-" prefix using sed
     POS_TEXT=$(printf "%s" "$POSITION" | sed 's/^auto-//')
 
-    # Notify
-    hyprctl notify -1 5000 "rgb(1ea3ff)" "✅ Tablet monitor connected on the $POS_TEXT side"
-
-    # Start wayvnc (dash can't disown)
-    wayvnc --output "$MON" 0.0.0.0 5901 &
+    # Start wayvnc (dash can't disown). The address on the command line
+    # overrides any address in the config file.
+    wayvnc --config "$WAYVNC_CONFIG" --output "$MON" "$ADDRESS" "$PORT" &
     echo "$!" > "$PID_FILE"
+
+    # Notify
+    hyprctl notify -1 5000 "rgb(1ea3ff)" "✅ Tablet monitor on the $POS_TEXT side; VNC on $ADDRESS:$PORT (tunnel only)"
 else
     # Clean up
     if [ -f "$PID_FILE" ]; then
-        kill "$(cat "$PID_FILE")" && rm "$PID_FILE"
+        kill "$(cat "$PID_FILE")" 2>/dev/null
+        rm -f "$PID_FILE"
     else
-        pkill wayvnc
+        pkill -u "$(id -u)" -x wayvnc
     fi
 
     hyprctl output remove "$MON"
@@ -75,4 +103,3 @@ else
 
     hyprctl notify -1 5000 "rgb(ff5e5e)" "⚠️ Tablet monitor disconnected"
 fi
-

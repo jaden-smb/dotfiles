@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Work modes: runtime-only presets for power, notifications, idle locking and effects.
+# Work modes: runtime-only presets for power, notifications and effects.
 # Nothing is written to the config files; "normal" (or a reload) returns to them.
 #   work-mode.sh MODE    switch to normal, focus, media, game or lab
 #   work-mode.sh menu    choose with rofi (SUPER+F12, or click the bar indicator)
@@ -12,9 +12,9 @@ declare -A icon=([normal]="" [focus]="" [media]="" [game]="" [lab]="
 declare -A summary=(
     [normal]="Back to the configured defaults"
     [focus]="Do not disturb"
-    [media]="Do not disturb, no idle lock or screen off"
-    [game]="Performance, do not disturb, no idle lock, effects off"
-    [lab]="Performance, lab network and virt-manager"
+    [media]="Do not disturb"
+    [game]="Performance, do not disturb, effects off"
+    [lab]="Performance, lab network, virt-manager, clipboard history paused"
 )
 
 current() {
@@ -35,11 +35,13 @@ power() {
     powerprofilesctl set "$1"
 }
 
-dnd() { swaync-client "$([[ $1 == on ]] && echo -dn || echo -df)" >/dev/null || true; }
-
-idle_lock() {
-    systemctl --user "$([[ $1 == on ]] && echo start || echo stop)" hypridle.service || true
+# Lab mode keeps clipboard history from recording; any other mode records it.
+clipboard() {
+    bash "${XDG_CONFIG_HOME:-$HOME/.config}/hypr/scripts/clipboard.sh" "$1" >/dev/null && return 0
+    notify-send -a 'Work mode' -u critical 'Clipboard history' "Could not $1 recording; run: clipboard.sh $1" || true
 }
+
+dnd() { swaync-client "$([[ $1 == on ]] && echo -dn || echo -df)" >/dev/null || true; }
 
 effects_off() {
     hyprctl eval 'hl.config({ ["animations.enabled"] = false, ["decoration.blur.enabled"] = false, ["decoration.shadow.enabled"] = false })' >/dev/null
@@ -49,20 +51,22 @@ apply() {
     local from=$1 to=$2
     # Undo the previous mode: reloading restores every compositor setting from the config.
     [[ $from == game ]] && hyprctl reload >/dev/null
+    # Record the mode first, so a login while paused also starts paused.
+    printf '%s\n' "$to" >"$state"
+    if [[ $to == lab ]]; then clipboard pause; elif [[ $from == lab ]]; then clipboard resume; fi
     case $to in
-        normal) power auto; dnd off; idle_lock on ;;
-        focus)  power auto; dnd on;  idle_lock on ;;
-        media)  power auto; dnd on;  idle_lock off ;;
-        game)   power performance; dnd on; idle_lock off; effects_off ;;
+        normal) power auto; dnd off ;;
+        focus)  power auto; dnd on ;;
+        media)  power auto; dnd on ;;
+        game)   power performance; dnd on; effects_off ;;
         lab)
-            power performance; dnd off; idle_lock on
+            power performance; dnd off
             if command -v virsh >/dev/null && ! virsh -q -c qemu:///system net-info lab 2>/dev/null | grep -q '^Active:.*yes'; then
                 virsh -q -c qemu:///system net-start lab >/dev/null || true
             fi
             command -v virt-manager >/dev/null && { pgrep -x virt-manager >/dev/null || setsid -f virt-manager >/dev/null 2>&1; }
             ;;
     esac
-    printf '%s\n' "$to" >"$state"
     refresh_bar
     [[ $to == normal ]] || notify-send -a 'Work mode' -t 2500 "${to^} mode" "${summary[$to]}" || true
 }

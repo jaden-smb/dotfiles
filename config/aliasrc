@@ -19,7 +19,7 @@ alias v='nvim'
 alias vzsh='nvim $HOME/.config/zsh/.zshrc'
 alias vhyp='nvim $HOME/.config/hypr/hyprland.lua'
 alias vial='nvim $HOME/.config/aliasrc'
-alias ref='clear && source $HOME/.config/zsh/.zshrc'
+alias ref='command clear && source $HOME/.config/zsh/.zshrc'
 
 alias p='yay'
 alias pm='sudo pacman'
@@ -45,7 +45,7 @@ _fzf_install() {
     [[ -z $selection ]] && return
 
     pkglist=$(cut -f1 <<<"$selection")
-    clear
+    command clear
     printf '\nSelected package(s):\n%s\n\n' "$pkglist"
     printf 'Install selected package(s)? [Y/n]: '
     read -r REPLY </dev/tty
@@ -59,13 +59,13 @@ _fzf_install() {
 
 # Official repositories only.
 pmi() {
-    clear
+    command clear
     pacman -Sl --color=always | _fzf_install '[Repo Package] ' 'pacman -Si' 'sudo pacman -S'
 }
 
 # Official repositories and the AUR.
 pi() {
-    clear
+    command clear
     { pacman -Sl --color=always; yay -Sla --color=always; } |
         _fzf_install '[Package] ' 'yay -Si' 'yay -S'
 }

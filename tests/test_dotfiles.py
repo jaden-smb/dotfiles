@@ -178,29 +178,32 @@ if name == 'rofi':
             for p in [ROOT / 'config/zsh/.zshrc', *(ROOT / 'config/zsh').glob('*.zsh')]:
                 subprocess.run(['zsh', '-n', str(p)], check=True)
 
-    # ── Responsive Fastfetch (config/zsh/fastfetch.zsh, config/fastfetch/*.jsonc) ──
-    LAYOUTS = ['full', 'medium', 'narrow', 'minimal']
-    MIN_COLS = {'full': 100, 'medium': 54, 'narrow': 34, 'minimal': 33}
+    # ── Responsive Fastfetch ──────────────────────────────────────────────────
 
-    def zsh(self, script, **env):
-        """Run zsh -f with the Fastfetch module sourced; stdout is captured, so not a tty."""
-        if not shutil.which('zsh'):
-            self.skipTest('zsh is not installed')
-        source = f'source {ROOT / "config/zsh/fastfetch.zsh"}\n'
-        env = {**self.env, 'HERDR_ENV': '', **env}  # results must not depend on running inside herdr
-        return subprocess.run(['zsh', '-f', '-c', source + script], env=env,
-                              capture_output=True, text=True, timeout=15)
+    def fastfetch_env(self, **overrides):
+        return {**self.env, 'XDG_CONFIG_HOME': str(ROOT / 'config'),
+                'TERM': 'xterm-ghostty', 'COLORTERM': 'truecolor',
+                'DCONF_PROFILE': '/dev/null', 'TMUX': '', 'ZELLIJ': '', 'HERDR_ENV': '',
+                'SSH_CONNECTION': '', 'SSH_TTY': '', 'FF_GREETING': '', 'FF_LOGO': '',
+                **overrides}
 
     def fake_fastfetch(self):
-        p = self.bin / 'fastfetch'
-        p.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$TEST_LOG.ff"\n')
-        p.chmod(0o755)
-        return Path(self.env['TEST_LOG'] + '.ff')
+        script = self.bin / 'fastfetch'
+        script.write_text(r'''#!/usr/bin/env python3
+import json, os, sys, time
+with open(os.environ['TEST_LOG'], 'a') as log:
+    print(json.dumps(sys.argv[1:]), file=log)
+if os.environ.get('FF_TEST_DELAY'):
+    time.sleep(.2)
+print('OS\033[11GArch Linux')
+print('Kernel\033[11G7.0')
+print('Memory\033[11G4 GiB / 8 GiB')
+print('Uptime\033[11G一個小時')
+''')
+        script.chmod(0o755)
 
-    def pty_zsh(self, script, cols, shrink_to=None, **env):
-        """Run zsh -f with the Fastfetch module in a COLS-wide pseudo-terminal; return its
-        output. With shrink_to, the terminal narrows while the shell is busy in builtins,
-        so $COLUMNS is stale when the script reaches ff (as during Hyprland tiling)."""
+    def pty_zsh(self, script, cols, rows, cell=(10, 21), resize=None, **env):
+        import errno
         import fcntl
         import pty
         import struct
@@ -208,311 +211,286 @@ if name == 'rofi':
         import time
         if not shutil.which('zsh'):
             self.skipTest('zsh is not installed')
-        if shrink_to:
-            script = 'repeat 400000 :; ' + script
-        env = {**self.env, 'COLUMNS': str(cols), 'HERDR_ENV': '', **env}
+
+        def set_size(fd, w, h):
+            fcntl.ioctl(fd, termios.TIOCSWINSZ,
+                        struct.pack('HHHH', h, w, w * cell[0], h * cell[1]))
+
+        Path(self.env['TEST_LOG']).unlink(missing_ok=True)
         pid, fd = pty.fork()
         if pid == 0:
-            fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack('HHHH', 50, cols, 0, 0))
+            set_size(0, cols, rows)
             os.execvpe('zsh', ['zsh', '-f', '-c',
-                               f'source {ROOT / "config/zsh/fastfetch.zsh"}; {script}'], env)
-        if shrink_to:
-            time.sleep(0.1)
-            fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack('HHHH', 50, shrink_to, 0, 0))
-        output = b''
-        while True:
-            try:
-                chunk = os.read(fd, 65536)
-            except OSError:
-                break
-            if not chunk:
-                break
-            output += chunk
-        os.waitpid(pid, 0)
+                              f'source "{ROOT / "config/zsh/fastfetch.zsh"}"; {script}'],
+                       self.fastfetch_env(**env))
+        output = bytearray()
+        try:
+            if resize:
+                deadline = time.monotonic() + 5
+                log = Path(self.env['TEST_LOG'])
+                while not log.exists() and time.monotonic() < deadline:
+                    time.sleep(.005)
+                self.assertTrue(log.exists(), 'Fastfetch did not start')
+                for w, h in resize:
+                    set_size(fd, w, h)
+            while True:
+                try:
+                    chunk = os.read(fd, 65536)
+                except OSError as exc:
+                    if exc.errno != errno.EIO:
+                        raise
+                    break
+                if not chunk:
+                    break
+                output.extend(chunk)
+        finally:
+            os.close(fd)
+            _, status = os.waitpid(pid, 0)
+        self.assertEqual(status, 0, output.decode('utf-8', 'replace'))
         return output.decode('utf-8', 'replace')
 
-    def layout_calls(self, log):
-        calls = log.read_text().splitlines() if log.exists() else []
-        return [c.split()[1].rsplit('/', 1)[1].removesuffix('.jsonc') for c in calls]
-
-    def test_fastfetch_layout_selection(self):
-        # The thresholds are computed from logo, label and value widths plus a 2-column margin.
-        result = self.zsh('for l in $_ff_layouts; print -r -- "$l $_ff_min_cols[$l]"')
-        self.assertEqual(result.stdout.split('\n')[:-1], [f'{k} {v}' for k, v in self.MIN_COLS.items()])
-        cases = {(200, 'full'): 'full', (100, 'full'): 'full', (99, 'full'): 'medium',
-                 (90, 'full'): 'medium', (54, 'full'): 'medium', (53, 'full'): 'narrow',
-                 (40, 'full'): 'narrow', (34, 'full'): 'narrow', (33, 'full'): 'minimal',
-                 (32, 'full'): '', (20, 'full'): '', (200, 'medium'): 'medium',
-                 (200, 'compact'): 'medium', (200, 'narrow'): 'narrow', (60, 'narrow'): 'narrow',
-                 (200, 'minimal'): 'minimal', (200, 'off'): '', (200, 'bogus'): '',
-                 ('', 'full'): '', ('abc', 'full'): ''}
-        script = ''.join(f"_ff_pick '{cols}' {cap}; print -r -- \"{cols}/{cap}=$REPLY\"\n"
-                         for cols, cap in cases)
-        result = self.zsh(script)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        expected = [f'{cols}/{cap}={layout}' for (cols, cap), layout in cases.items()]
-        self.assertEqual(result.stdout.splitlines(), expected)
-
-    def test_fastfetch_commands_and_accent(self):
-        log = self.fake_fastfetch()
-        layouts = Path(self.env['XDG_CONFIG_HOME']) / 'fastfetch'
+    def test_fastfetch_greeting_layout_and_options(self):
+        self.fake_fastfetch()
         tokens = Path(self.env['XDG_CACHE_HOME']) / 'theme/tokens.json'
         tokens.parent.mkdir(parents=True)
-        tokens.write_text('{\n  "bg": "#181a20",\n  "accent": "#6486b4"\n}\n')
-        script = ('COLUMNS=200; ff; COLUMNS=80; ff; COLUMNS=40; ff; COLUMNS=33; ff\n'
-                  'COLUMNS=20; ff || print narrow\n'
-                  'ff-full --pipe; ff-medium; ff-compact; ff-narrow; ff-minimal\n'
-                  'COLUMNS=200; _ff_greeting\n')
-        result = self.zsh(script, COLORTERM='truecolor')
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout, 'narrow\n')
-        self.assertIn('too narrow (20 cols)', result.stderr)
-        accent = ' '.join(f'{flag} #6486b4' for flag in
-                          ['--color-keys', '--color-title', '--logo-color-1', '--logo-color-2'])
-        # ff by width, then the explicit commands (ff-compact is ff-medium). The greeting adds
-        # nothing: it never runs when stdout is not a terminal (scripts, pipes, zsh -ic).
-        self.assertEqual(log.read_text().splitlines(),
-                         [f'--config {layouts}/{name}.jsonc {accent}{extra}' for name, extra in
-                          [('config', ''), ('medium', ''), ('narrow', ''), ('minimal', ''),
-                           ('config', ' --pipe'), ('medium', ''), ('medium', ''), ('narrow', ''),
-                           ('minimal', '')]])
-        # Without truecolor, or without theme tokens, the layouts keep their ANSI blue.
-        log.unlink()
-        self.zsh('ff-minimal', COLORTERM='')
-        tokens.unlink()
-        self.zsh('ff-minimal', COLORTERM='truecolor')
-        self.assertEqual(log.read_text().splitlines(), [f'--config {layouts}/minimal.jsonc'] * 2)
+        tokens.write_text('{"accent": "#6486b4"}')
+        cases = (
+            (160, 45, '', 'config'), (120, 35, '', 'config'), (100, 30, '', 'config'),
+            (99, 30, '', 'medium'), (100, 26, '', 'config'), (100, 25, '', 'medium'),
+            (80, 24, '', 'medium'), (32, 16, '', 'medium'), (31, 16, '', 'minimal'),
+            (32, 15, '', 'minimal'), (20, 5, '', 'minimal'),
+            (60, 20, '', 'medium'), (58, 12, '', 'medium'), (57, 12, '', 'minimal'),
+            (58, 11, '', 'minimal'), (40, 15, '', 'minimal'), (30, 10, '', 'minimal'),
+            (145, 8, '', 'minimal'), (24, 42, '', 'minimal'), (8, 42, '', None),
+            (100, 3, '', None), (160, 45, 'medium', 'medium'), (160, 45, 'narrow', 'minimal'),
+            (160, 45, 'off', None),
+        )
+        for cols, rows, cap, config in cases:
+            with self.subTest(cols=cols, rows=rows, cap=cap):
+                self.pty_zsh('_ff_greeting', cols, rows, FF_GREETING=cap)
+                calls = self.commands()
+                self.assertEqual(len(calls), int(config is not None))
+                if config:
+                    self.assertEqual(Path(calls[0][1]).name, config + '.jsonc')
+                    self.assertIn('#6486b4', calls[0])
 
-    def test_fastfetch_greeting_on_a_terminal(self):
-        log = self.fake_fastfetch()
-        # The greeting stops at medium (with the image) unless FF_GREETING says otherwise.
-        for cols, cap, layout in [(200, '', 'medium'), (54, '', 'medium'), (53, '', 'narrow'),
-                                  (40, '', 'narrow'), (33, '', 'minimal'), (30, '', None),
-                                  (200, 'full', 'config'), (80, 'full', 'medium'),
-                                  (200, 'narrow', 'narrow'), (200, 'compact', 'medium'),
-                                  (200, 'off', None)]:
-            log.unlink(missing_ok=True)
-            self.pty_zsh('_ff_greeting', cols, FF_GREETING=cap, TERM='xterm-256color')
-            self.assertEqual(self.layout_calls(log), [layout] if layout else [], (cols, cap))
+        self.pty_zsh('ff-medium --pipe', 120, 35)
+        self.assertEqual(self.commands()[0][-1], '--pipe')
+        self.assertEqual(Path(self.commands()[0][1]).name, 'medium.jsonc')
 
-    def test_fastfetch_uses_the_real_width_when_columns_is_stale(self):
-        # Hyprland can narrow a window while the shell is busy; zsh then still reports the
-        # old $COLUMNS. ff and the greeting ask the terminal, so they never pick a layout
-        # for the old width (the 46-column window that got the medium layout in testing).
-        log = self.fake_fastfetch()
-        for script, cols, shrink_to, expected in [('ff', 200, 46, ['narrow']),
-                                                  ('ff', 120, 20, []),
-                                                  ('_ff_greeting', 200, 60, ['medium'])]:
-            log.unlink(missing_ok=True)
-            output = self.pty_zsh('print -r -- "stale=$COLUMNS"; ' + script, cols, shrink_to,
-                                  TERM='xterm-256color', FF_GREETING='full')
-            self.assertIn(f'stale={cols}', output)  # the reproduction really is stale
-            self.assertEqual(self.layout_calls(log), expected, (script, cols, shrink_to))
+    def test_fastfetch_uses_fresh_geometry_and_does_not_rerun_on_resize(self):
+        self.fake_fastfetch()
+        output = self.pty_zsh(
+            '_ff_greeting', 160, 45, resize=[(120, 35), (80, 24), (30, 10), (24, 8)],
+            FF_TEST_DELAY='1',
+        )
+        self.assertEqual(len(self.commands()), 1)
+        self.assertIn('Mem', output)
+        self.assertNotIn('Memory', output)
+        self.assertNotIn('\x1b_Ga=T,', output)
+        self.assert_screen_fits(output, 24, 8)
 
-    def test_fastfetch_image_logo_and_fallbacks(self):
-        log = self.fake_fastfetch()
-        image = self.home / 'Pictures/logos/rimuru.png'
-        image.parent.mkdir(parents=True)
-        image.write_bytes(b'\x89PNG\r\n\x1a\n')
-        cache = Path(self.env['XDG_CACHE_HOME']) / 'fastfetch-logo'
-        ghostty = dict(TERM='xterm-ghostty', FF_GREETING='full', TMUX='', ZELLIJ='',
-                       SSH_CONNECTION='', SSH_TTY='', HERDR_ENV='')
+    def assert_screen_fits(self, output, cols, rows):
+        import unicodedata
+        clean = re.sub(r'\x1b_G[^\x1b]*\x1b\\|\x1b\[[0-9;:]*m', '', output)
+        text, _, cursor = clean.partition('\x1b[')
+        lines = text.replace('\r', '').splitlines()
+        self.assertLessEqual(len(lines), rows - 3)
+        for line in lines:
+            width = sum(2 if unicodedata.east_asian_width(c) in 'WF' else 1
+                        for c in line if not unicodedata.combining(c))
+            self.assertLess(width, cols, line)
+        if cursor:
+            movement = re.fullmatch(r'(\d+)A\x1b\[\d+C\r\x1b\[(\d+)B', cursor)
+            self.assertIsNotNone(movement, cursor)
+            up, down = movement.groups()
+            self.assertEqual(int(up), len(lines), output[:900])
+            self.assertEqual(up, down)
 
-        def logo(cols, rows, top, left, right):
-            name = str(image).lstrip('/').replace('/', '_')
-            return (f'--logo-type raw --logo {cache}/{name}-{cols}x{rows}.kitty '
-                    f'--logo-width {cols} --logo-height {rows} '
-                    f'--logo-padding-top {top} --logo-padding-left {left} --logo-padding-right {right}')
-        full, medium = logo(40, 14, 3, 1, 3), logo(17, 6, 1, 1, 2)
-        # FF_LOGO defaults to ~/Pictures/logos/rimuru.png; narrow and minimal never draw it.
-        cases = [(200, {}, full), (80, {}, medium), (40, {}, None), (33, {}, None),
-                 (200, {'FF_LOGO': str(image)}, full),
-                 # herdr draws Kitty images from its panes, whatever TERM it sets.
-                 (200, {'TERM': 'xterm-256color', 'HERDR_ENV': '1'}, full),
-                 # Fallbacks keep the layout's ASCII logo: another terminal, tmux or Zellij,
-                 # SSH (also inside herdr), a missing file, or FF_LOGO set empty.
-                 (200, {'TERM': 'xterm-256color'}, None), (200, {'TMUX': '/tmp/tmux,1,0'}, None),
-                 (200, {'ZELLIJ': '0'}, None),
-                 (200, {'SSH_CONNECTION': '10.0.0.1 22 10.0.0.2 22'}, None),
-                 (200, {'HERDR_ENV': '1', 'SSH_TTY': '/dev/pts/3'}, None),
-                 (200, {'FF_LOGO': str(self.home / 'missing.png')}, None), (200, {'FF_LOGO': ''}, None)]
-        for cols, extra, expected in cases:
-            log.unlink(missing_ok=True)
-            self.pty_zsh('_ff_greeting', cols, **dict(ghostty, **extra))
-            call = log.read_text().strip()
-            if expected:
-                self.assertTrue(call.endswith(expected), (cols, extra, call))
-            else:
-                self.assertNotIn('--logo', call, (cols, extra))
-        # The cached escape draws the PNG inline in its box and asks for no reply.
-        escape = (cache / f"{str(image).lstrip('/').replace('/', '_')}-40x14.kitty").read_bytes()
-        self.assertEqual(escape, b'\x1b_Ga=T,f=100,q=2,c=40,r=14,m=0;iVBORw0KGgo=\x1b\\')
-        # Output that is not a terminal (ff-full --pipe > file) never gets image escapes.
-        log.unlink()
-        self.zsh('ff-full', **ghostty)
-        self.assertNotIn('--logo', log.read_text())
-
-    def test_fastfetch_logo_cache(self):
-        # Large images are sent in 4096-byte base64 chunks; the cache is rebuilt only when
-        # the image is newer, and the user's interactive aliases (mv -iv, rm -iv from
-        # aliasrc) neither print nor prompt while it is written.
+    def test_fastfetch_real_layout_matrix(self):
         import base64
-        image = self.base / 'logo.png'
-        payload = os.urandom(7000)
-        image.write_bytes(payload)
-        script = ('alias mv="mv -iv" rm="rm -iv" mkdir="mkdir -v" cp="cp -iv"\n'
-                  f'source {ROOT / "config/zsh/fastfetch.zsh"}\n'
-                  f'_ff_logo_file {image} 17 6 && print -r -- $REPLY')
-        if not shutil.which('zsh'):
-            self.skipTest('zsh is not installed')
-        result = subprocess.run(['zsh', '-f', '-c', script], env=self.env, stdin=subprocess.DEVNULL,
-                                capture_output=True, text=True, timeout=15)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stderr, '')
-        cached = Path(result.stdout.strip())
-        self.assertEqual(cached.parent, Path(self.env['XDG_CACHE_HOME']) / 'fastfetch-logo')
-        chunks = re.findall(rb'\x1b_G([^;]*);([^\x1b]*)\x1b\\', cached.read_bytes())
-        self.assertEqual(b''.join(c for _, c in chunks), base64.b64encode(payload))
-        self.assertTrue(all(len(c) <= 4096 for _, c in chunks))
-        self.assertEqual([k for k, _ in chunks],
-                         [b'a=T,f=100,q=2,c=17,r=6,m=1'] + [b'm=1'] * (len(chunks) - 2) + [b'm=0'])
-        self.assertEqual(image.read_bytes(), payload)  # the image is only read
-        # Fresh cache: reused, not rewritten. A newer image: rebuilt.
-        os.utime(cached, (1, 1))
-        os.utime(image, (0, 0))
-        subprocess.run(['zsh', '-f', '-c', script], env=self.env, capture_output=True, timeout=15)
-        self.assertEqual(cached.stat().st_mtime, 1)
-        os.utime(image, None)
-        subprocess.run(['zsh', '-f', '-c', script], env=self.env, capture_output=True, timeout=15)
-        self.assertGreater(cached.stat().st_mtime, 1)
-
-    def fastfetch_geometry(self):
-        module = (ROOT / 'config/zsh/fastfetch.zsh').read_text()
-        tables = {}
-        for name in ['logo_cols', 'label_cols', 'value_cols']:
-            body = re.search(rf'_ff_{name}=\(([^)]*)\)', module).group(1).split()
-            tables[name] = {k: int(v) for k, v in zip(body[::2], body[1::2])}
-        boxes = dict(re.findall(r"(\w+) '(\d+ \d+ \d+ \d+ \d+)'",
-                                re.search(r'_ff_logo_box=\(([^)]*)\)', module).group(1)))
-        return tables, {k: list(map(int, v.split())) for k, v in boxes.items()}
-
-    def test_fastfetch_image_boxes_keep_the_aspect_ratio(self):
-        # kitty-direct stretches the image to the box, so the box must have the image's shape
-        # in 10x21 px Ghostty cells, and must always give both sizes (with one, fastfetch
-        # clears the screen and scrollback to measure the image).
-        import struct
-        tables, boxes = self.fastfetch_geometry()
-        self.assertEqual(sorted(boxes), ['full', 'medium'])
-        image = Path.home() / 'Pictures/logos/rimuru.png'
-        if image.is_file():
-            header = image.read_bytes()[:24]
-            self.assertEqual(header[:8], b'\x89PNG\r\n\x1a\n')
-            width, height = struct.unpack('>II', header[16:24])
-            ratio = width / height
-        else:
-            ratio = 2063 / 1518  # the documented image
-        for layout, (cols, rows, top, left, right) in boxes.items():
-            self.assertGreater(cols, 0)
-            self.assertGreater(rows, 0)
-            self.assertLess(abs(cols * 10 / (rows * 21) / ratio - 1), 0.01, layout)
-            # The logo area the thresholds count is exactly the image with its padding.
-            self.assertEqual(tables['logo_cols'][layout], left + cols + right, layout)
-
-    def test_fastfetch_value_budgets(self):
-        # Every value is cut to its layout's budget, so no machine's values (a long CPU or
-        # monitor name, many packages, a long uptime) can widen a layout past its threshold.
-        # {x:-N} prints at most N characters and an ellipsis; numbers have known widths.
-        # Memory assumes under 100 GiB per value; larger machines use the 2-column margin.
-        numbers = {'all': 5, 'pacman': 5, 'flatpak-all': 4, 'days': 4, 'hours': 2,
-                   'minutes': 2, 'used': 8, 'total': 8, 'percentage': 4, 'cores-logical': 3,
-                   'width': 4, 'height': 4, 'refresh-rate': 6, 'type': 8, 'size': 4}
-        tables, boxes = self.fastfetch_geometry()
-
-        def format_width(text):
-            text = re.sub(r'\{\?[\w-]*\}', '', text)  # conditional markers print nothing
-            width = 0
-            for placeholder, literal in re.findall(r'\{([^}]*)\}|(.)', text):
-                if literal:
-                    width += 1
-                    continue
-                cut = re.fullmatch(r'([\w-]+):(-?)(\d+)', placeholder)
-                if cut:
-                    width += int(cut.group(3)) + (1 if cut.group(2) else 0)
-                else:
-                    self.assertIn(placeholder, numbers, f'unbounded placeholder {{{placeholder}}}')
-                    width += numbers[placeholder]
-            return width
-
-        names = {'full': 'config', 'medium': 'medium', 'narrow': 'narrow', 'minimal': 'minimal'}
-        for layout, name in names.items():
-            config = json.loads((ROOT / f'config/fastfetch/{name}.jsonc').read_text())
-            budget = tables['value_cols'][layout]
-            # A key width of N leaves N - 1 columns for the label and its gap.
-            self.assertEqual(config['display']['key']['width'] - 1, tables['label_cols'][layout], layout)
-            longest_label = max(len(m.get('key', m['type'])) for m in config['modules']
-                                if isinstance(m, dict) and m['type'] not in ('colors', 'title'))
-            self.assertLessEqual(longest_label + 1, tables['label_cols'][layout], layout)
-            logo = config['logo']
-            if layout in ('narrow', 'minimal'):
-                self.assertEqual(logo, {'type': 'none'})
-                self.assertEqual(tables['logo_cols'][layout], 0)
-            else:  # the ASCII fallback logo must fit the area counted for the image
-                ascii_width = {'arch': 37, 'arch_small': 14}[logo['source']]
-                padding = logo['padding']
-                self.assertLessEqual(padding['left'] + ascii_width + padding['right'],
-                                     tables['logo_cols'][layout], layout)
-            for module in config['modules']:
-                if module in ('separator', 'break'):
-                    continue
-                self.assertIsInstance(module, dict, f'{layout}: {module} has no bounded format')
-                if module['type'] == 'colors':
-                    self.assertNotIn(layout, ('narrow', 'minimal'), 'no palette in narrow layouts')
-                    block = module['block']
-                    count = block['range'][1] - block['range'][0] + 1
-                    self.assertLessEqual(block['width'] * min(count, 8), budget, layout)
-                    continue
-                self.assertIn('format', module, f'{layout}: {module["type"]} has no bounded format')
-                self.assertLessEqual(format_width(module['format']), budget,
-                                     f'{layout}: {module["type"]} can exceed {budget} columns')
-
-    def test_fastfetch_layouts_fit_their_thresholds(self):
-        # Each layout, rendered for real on this machine with the ASCII logo and with the
-        # image logo, must fit the narrowest terminal that selects it.
         if not shutil.which('fastfetch'):
-            self.skipTest('fastfetch is not installed')
-        image = Path.home() / 'Pictures/logos/rimuru.png'
-        modes = {'ascii': dict(TERM='xterm-256color', FF_LOGO='', HERDR_ENV='')}
-        if image.is_file():
-            modes['image'] = dict(TERM='xterm-ghostty', FF_LOGO=str(image), TMUX='', ZELLIJ='',
-                                  SSH_CONNECTION='', SSH_TTY='', HERDR_ENV='')
+            self.skipTest('Fastfetch is not installed')
+        image = Path(os.environ.get('HOME', '')) / 'Pictures/logos/rimuru.png'
+        payload = image.read_bytes() if image.is_file() else b''
+        cases = ((160, 45, 40, True), (120, 35, 40, True), (100, 30, 40, True),
+                 (80, 24, 25, True), (60, 20, 19, False), (40, 15, 0, False),
+                 (30, 10, 0, False), (145, 8, 0, False), (24, 42, 0, False),
+                 (40, 37, 18, False), (32, 16, 14, False), (200, 60, 40, True),
+                 (13, 5, 0, False))
+        for cols, rows, logo_cols, palette in cases:
+            for cell in ((10, 21), (14, 28), (0, 0)):
+                with self.subTest(cols=cols, rows=rows, cell=cell):
+                    output = self.pty_zsh('ff; print -r -- "<done>"', cols, rows, cell,
+                                          FF_LOGO=str(image))
+                    self.assertIn('<done>', output)
+                    render = output.partition('<done>')[0]
+                    self.assert_screen_fits(render, cols, rows)
+                    self.assertEqual('█' in render, palette)
+                    labels = re.sub(r'\x1b_G[^\x1b]*\x1b\\|\x1b\[[0-9;:]*m|\r', '', render)
+                    starts = re.findall(r'(?m)^( *(?:OS|Kernel|Mem(?:ory)?) +)\S', labels)
+                    self.assertEqual(len(starts), 2 if cols < 20 or rows < 8 else 3)
+                    self.assertEqual(len({len(start) for start in starts}), 1)
+                    if cols < 16:
+                        self.assertRegex(labels, r'(?m)^OS  \S+')
+                        self.assertNotIn('/', labels)
+                    frames = re.findall(r'\x1b_G([^;\x1b]*);([^\x1b]+)\x1b\\', render)
+                    self.assertEqual(bool(frames), bool(logo_cols and payload and cell[0]))
+                    if frames:
+                        keys = dict(item.split('=') for item in frames[0][0].split(','))
+                        self.assertEqual(keys['C'], '1')
+                        self.assertEqual(keys['q'], '2')
+                        self.assertNotIn('r', keys)
+                        if cols < 58:
+                            center = (cols - int(keys['c'])) // 2
+                            self.assertIn(f'\x1b[{center}C\x1b_Ga=T,', render)
+                        if cell == (10, 21):
+                            self.assertLessEqual(int(keys['c']), logo_cols)
+                        self.assertTrue(all(len(data) <= 4096 for _, data in frames))
+                        self.assertEqual(base64.b64decode(''.join(s for _, s in frames)), payload)
 
-        def width(text):
-            """Widest column reached, following the cursor moves fastfetch uses."""
-            x = widest = 0
-            pattern = r'\x1b_G([^;\x1b]*)[^\x1b]*\x1b\\|\x1b\[(\d*)([A-Za-z])|\x1b[^\[_]|(\r)|(\n)|(.)'
-            for image_keys, number, final, cr, lf, char in re.findall(pattern, text, re.S):
-                if image_keys:
-                    keys = dict(item.split('=') for item in image_keys.split(','))
-                    widest = max(widest, x + int(keys.get('c', 0)))  # later chunks carry only m=
-                elif final == 'C':
-                    x += int(number or 1)
-                elif final == 'G':
-                    x = int(number or 1) - 1
-                elif cr or lf:
-                    x = 0
-                elif char:
-                    x += 1
-                    widest = max(widest, x)
-            return widest
+    def test_fastfetch_image_fallbacks(self):
+        if not shutil.which('fastfetch'):
+            self.skipTest('Fastfetch is not installed')
+        image = Path(os.environ.get('HOME', '')) / 'Pictures/logos/rimuru.png'
+        for env in ({'TERM': 'xterm-256color'}, {'TMUX': '/tmp/fake'}, {'ZELLIJ': '0'},
+                    {'SSH_TTY': '/dev/pts/3'}, {'FF_LOGO': str(self.base / 'missing.png')}):
+            with self.subTest(env=env):
+                output = self.pty_zsh('_ff_greeting', 80, 24,
+                                      **{'FF_LOGO': str(image), **env})
+                self.assertIn('OS', output)
+                self.assertNotIn('\x1b_Ga=T,', output)
+        result = subprocess.run(['zsh', '-f', '-c',
+                                 f'source "{ROOT / "config/zsh/fastfetch.zsh"}"; _ff_greeting; ff'],
+                                env=self.fastfetch_env(FF_LOGO=str(image)), capture_output=True,
+                                text=True, timeout=15, check=True)
+        self.assertEqual(len(re.findall(r'(?m)^OS +\S', result.stdout)), 1)
+        self.assertNotIn('\x1b', result.stdout)
 
-        for mode, env in modes.items():
-            for name, cols in self.MIN_COLS.items():
-                output = self.pty_zsh(f'ff-{name}', cols, XDG_CONFIG_HOME=str(ROOT / 'config'), **env)
-                self.assertNotIn('Error', output)
-                self.assertGreaterEqual(output.count('\n'), 4, (mode, name))
-                self.assertEqual('\x1b_G' in output, mode == 'image' and name in ('full', 'medium'),
-                                 (mode, name))
-                self.assertLessEqual(width(output), cols, f'{mode} {name} is wider than {cols} columns')
+    def test_fastfetch_intro_resizes_until_the_first_keystroke(self):
+        import fcntl
+        import pty
+        import select
+        import signal
+        import struct
+        import termios
+        import time
+
+        if not shutil.which('zsh') or not shutil.which('clear'):
+            self.skipTest('Zsh and clear are required')
+        self.fake_fastfetch()
+        (self.home / '.zshrc').write_text(f'''
+            bindkey -e
+            source "{ROOT / "config/zsh/fastfetch.zsh"}"
+            function clear {{ _ff_clear "$@" }}
+            function _ghostty_precmd {{ : }}
+            function _ghostty_preexec {{ : }}
+            PS1="test> "
+            _ff_start
+        ''')
+
+        def set_size(fd, cols, rows):
+            fcntl.ioctl(fd, termios.TIOCSWINSZ,
+                        struct.pack('HHHH', rows, cols, 10 * cols, 21 * rows))
+
+        def read_screen(until=None, timeout=2):
+            data = bytearray()
+            end = time.monotonic() + timeout
+            while time.monotonic() < end:
+                if not select.select([fd], [], [], max(0, end - time.monotonic()))[0]:
+                    break
+                buffer = os.read(fd, 65536)
+                if not buffer:
+                    break
+                data.extend(buffer)
+                if until and until in data:
+                    break
+            return bytes(data)
+
+        archive = b'\x1b[22J'
+        clear_viewport = b'\x1b[H\x1b[J'
+        delete_image = b'\x1b_Ga=d,'
+        ready = b'\x1b]133;P;k=i\x07\x1b]133;B\x07'
+
+        def assert_panel_untouched(data):
+            for marker in (archive, clear_viewport, delete_image, ready,
+                           b'\x1b[2J', b'\x1b[3J', b'\x1b[?1049l'):
+                self.assertNotIn(marker, data)
+
+        pid, fd = pty.fork()
+        if pid == 0:
+            set_size(0, 120, 35)
+            os.execvpe('zsh', ['zsh', '-i'], self.fastfetch_env(
+                ZDOTDIR=str(self.home), GHOSTTY_SURFACE_ID='test-surface', _FF_GREETING_SURFACE='',
+                TMPDIR=str(self.base),
+            ))
+        try:
+            startup = read_screen(ready)
+            self.assertIn(archive, startup)
+            self.assertIn(ready, startup)
+            self.assertNotIn(b'\x1b[?1049h', startup)
+            self.assertFalse(list(self.base.glob('zsh-fastfetch.*')))
+            # Separate resizes are important: a watcher registered in WINCH
+            # can miss every subsequent event once ZLE is already in poll().
+            for cols, rows in ((80, 24), (40, 30), (145, 8), (20, 5), (120, 35)):
+                set_size(fd, cols, rows)
+                frame = read_screen(ready)
+                self.assertEqual(frame.count(ready), 1, (cols, rows, frame))
+                self.assertIn(clear_viewport, frame)
+                self.assertNotIn(archive, frame)
+                self.assertNotIn(b'\x1b[?1049h', frame)
+
+            calls = len(self.commands())
+            os.kill(pid, signal.SIGWINCH)
+            self.assertNotIn(ready, read_screen(timeout=.3))
+            self.assertEqual(len(self.commands()), calls)
+            for cols, rows in ((93, 48), (40, 37), (100, 26), (30, 10)):
+                set_size(fd, cols, rows)
+            self.assertEqual(read_screen(ready).count(ready), 1)
+            self.assertEqual(len(self.commands()), calls + 1)
+
+            calls = len(self.commands())
+            # A resize already queued when typing begins must be cancelled.
+            set_size(fd, 38, 20)
+            os.write(fd, b'p')
+            first_key = read_screen(timeout=.3)
+            self.assertIn(b'p', first_key)
+            assert_panel_untouched(first_key)
+            os.write(fd, b'rint -r -- kept')
+            assert_panel_untouched(read_screen(b'kept'))
+            set_size(fd, 40, 20)
+            assert_panel_untouched(read_screen(timeout=.25))
+            self.assertEqual(len(self.commands()), calls)
+            os.write(fd, b'-input\n')
+            self.assertIn(b'\r\nkept-input\r\n', read_screen(b'\r\nkept-input\r\n'))
+
+            os.write(fd, b'print start; sleep .4; print end\n')
+            self.assertIn(b'\r\nstart\r\n', read_screen(b'\r\nstart\r\n'))
+            set_size(fd, 80, 24)
+            foreground = read_screen(b'end\r\n')
+            self.assertIn(b'end\r\n', foreground)
+            self.assertNotIn(ready, foreground)
+
+            for _ in range(2):
+                os.write(fd, b'clear\n')
+                intro = read_screen(ready)
+                self.assertIn(archive, intro)
+                self.assertIn(ready, intro)
+                self.assertNotIn(b'\x1b[3J', intro)
+            set_size(fd, 40, 37)
+            self.assertIn(ready, read_screen(ready))
+            os.write(fd, b'\x03')
+            assert_panel_untouched(read_screen(timeout=.3))
+            os.write(fd, b'fc -l -5\n')
+            history = read_screen(b'print -r -- kept-input')
+            assert_panel_untouched(history)
+            self.assertIn(b'print -r -- kept-input', history)
+            os.write(fd, b'sleep 5 &\n')
+            busy = b'\x1b7\r\x1b]133;C\x07\x1b8'
+            self.assertIn(busy, read_screen(busy))
+        finally:
+            os.close(fd)
+            os.waitpid(pid, 0)
 
     def test_fastfetch_cpu_short_name(self):
         script = ROOT / 'config/fastfetch/cpu-short.awk'

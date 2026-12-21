@@ -1,197 +1,231 @@
-# Responsive Fastfetch: the startup greeting and the ff commands. Sourced by .zshrc.
-#
-#   ff            print the largest layout that fits the current terminal
-#   ff-full       large Rimuru image, detailed system information, 2-row palette
-#   ff-medium     small Rimuru image, short labels and values, compact palette
-#   ff-narrow     no image or palette: OS, kernel, uptime, CPU, memory
-#   ff-minimal    no image or palette: OS, kernel, uptime, memory
-# Extra arguments go to fastfetch, e.g. `ff-full --pipe`. ff-compact is the old
-# name of ff-medium. A layout forced into a narrower terminal is clipped, not wrapped.
-#
-# Width. Every value in the layouts (config/fastfetch/*.jsonc) is cut to a fixed
-# budget with fastfetch's {value:-N} truncation, so a layout's width is known in
-# advance: logo area (left padding + image or ASCII logo + right padding) + label
-# column + value budget. A layout is used only when that plus a 2-column margin
-# fits; the tests render every layout and check it.
-#
-# Resizing. Fastfetch prints static text and Ghostty cannot re-run it. When
-# Hyprland later narrows a window below a layout's width, Ghostty rewraps the
-# printed lines and an image beside them no longer lines up. The greeting
-# therefore stops at the medium layout (Rimuru, 49 columns), which survives one
-# split of a full-width window; where medium does not fit it is the narrow text
-# layout. FF_GREETING=narrow keeps every greeting text-only and split-proof.
-# Nothing re-runs on resize. To redraw, run `ff` again: it only appends, never
-# clears the screen or scrollback (Ctrl+L first for a clean screen).
-#
-# The logo is the PNG in FF_LOGO (default ~/Pictures/logos/rimuru.png), sent to
-# the terminal through the Kitty graphics protocol with the image data inline.
-# That works in Ghostty or Kitty directly and inside herdr, which draws Kitty
-# images from its panes itself. (Fastfetch's own kitty-direct passes only a file
-# path, which herdr does not draw, and its kitty type waits two seconds for a
-# terminal reply.) The escape sequence is built once per image and box with
-# base64 and kept in ~/.cache/fastfetch-logo; fastfetch prints it as a "raw"
-# logo. Elsewhere, such as over SSH, inside tmux or Zellij, piped, or when the
-# file is missing, full and medium keep their Arch ASCII logo.
-#
-# FF_GREETING: largest greeting layout: full, medium (default), narrow, minimal or off.
-# FF_LOGO='' always uses the ASCII logo. Set either in ~/.zshenv for one machine.
-
-# Image boxes in terminal cells: columns rows top-padding left-padding right-padding.
-# The terminal stretches the image to fill its box, so each box has the
-# image's own shape:
-# rimuru.png is 2063x1518 (1.359:1) and a Ghostty cell is 10x21 px (2.1:1), so
-# rows = columns / 2.854; 40x14 and 17x6 are within 1%. Both sizes are always
-# given: fastfetch needs them to place a raw logo. Another image or font size
-# needs new boxes.
-typeset -gA _ff_logo_box=(full '40 14 3 1 3' medium '17 6 1 1 2')
-
-# Widest logo area in columns (image or ASCII, with padding), label column and
-# value budget, as set in each layout's jsonc. The ASCII logos are narrower
-# (41 and 18 columns), so the image sizes decide.
-typeset -gA _ff_logo_cols=(full 44 medium 20 narrow 0 minimal 0)
-typeset -gA _ff_label_cols=(full 10 medium 8 narrow 8 minimal 7)
-typeset -gA _ff_value_cols=(full 44 medium 24 narrow 24 minimal 24)
-typeset -ga _ff_layouts=(full medium narrow minimal)
-
-# Columns a layout needs, margin included: full 100, medium 54, narrow 34, minimal 33.
-typeset -gA _ff_min_cols
-() {
-    local layout
-    for layout in $_ff_layouts; do
-        _ff_min_cols[$layout]=$(( _ff_logo_cols[$layout] + _ff_label_cols[$layout] + _ff_value_cols[$layout] + 2 ))
-    done
-}
-
-# Set REPLY to the largest layout that fits $1 columns and is no larger than $2.
-# Fails, leaving REPLY empty, when nothing fits or $2 is not a layout (e.g. "off").
-_ff_pick() {
-    local cols=$1 cap=${2:-full} layout allowed=0
-    REPLY=
-    [[ $cap == compact ]] && cap=medium
-    [[ $cols == <-> ]] || return 1
-    for layout in $_ff_layouts; do
-        [[ $layout == $cap ]] && allowed=1
-        if (( allowed && cols >= _ff_min_cols[$layout] )); then
-            REPLY=$layout
-            return 0
-        fi
-    done
-    return 1
-}
-
-# Set REPLY to the terminal's width now. $COLUMNS can be stale: zsh applies a
-# resize only at the prompt or after a command exits, so a shell that is still
-# starting while Hyprland tiles its new window, or that runs ff from a script,
-# still sees the old width. stty asks the terminal itself (one short process).
-_ff_columns() {
-    local size
-    REPLY=$COLUMNS
-    [[ -t 1 ]] || return 0
-    { size=$(command stty size 0<&3 2>/dev/null) } 3>&1 || return 0
-    [[ $size == <->' '<-> ]] && REPLY=${size#* }
-    return 0
-}
-
-# Set REPLY to the wallpaper accent from the theme tokens (config/theme/theme.py).
-# Read with builtins only, so the greeting starts no extra process. Without the
-# tokens or a truecolor terminal, the layouts keep their ANSI blue, which is the
-# default accent.
-_ff_accent() {
-    local line file=${XDG_CACHE_HOME:-$HOME/.cache}/theme/tokens.json
-    REPLY=
-    [[ $COLORTERM == (truecolor|24bit) && -r $file ]] || return 1
-    while IFS= read -r line; do
-        if [[ $line =~ '"accent": *"(#[0-9a-fA-F]{6})"' ]]; then
-            REPLY=$match[1]
-            return 0
-        fi
-    done < $file
-    return 1
-}
-
-# Set REPLY to the logo image when this terminal can draw it, from the
-# environment only: output to the terminal itself, not over SSH, and either a
-# herdr pane (HERDR_ENV=1; herdr draws Kitty images in Ghostty) or Ghostty or
-# Kitty with no tmux or Zellij in between.
-_ff_image() {
-    local image=${FF_LOGO-$HOME/Pictures/logos/rimuru.png}
-    REPLY=
-    [[ -n $image && -r $image && -t 1 ]] || return 1
-    [[ -z $SSH_CONNECTION$SSH_TTY ]] || return 1
-    if [[ $HERDR_ENV != 1 ]]; then
-        [[ $TERM == (xterm-ghostty|xterm-kitty) && -z $TMUX$ZELLIJ ]] || return 1
-    fi
-    REPLY=${image:A}
-}
-
-# Set REPLY to a file holding the Kitty graphics escape that draws image $1 in a
-# box of $2 columns by $3 rows: the PNG inline (t=d, the default), in 4096-byte
-# base64 chunks as the protocol requires, with q=2 so the terminal sends no
-# reply. Rebuilt only when missing or older than the image; the image itself is
-# only read. Fails if the cache cannot be written.
-_ff_logo_file() {
-    local image=$1 cols=$2 rows=$3 dir=${XDG_CACHE_HOME:-$HOME/.cache}/fastfetch-logo
-    local file data more i
-    file=$dir/${${image#/}//[^A-Za-z0-9._-]/_}-${cols}x${rows}.kitty
-    REPLY=$file
-    [[ -s $file && $file -nt $image ]] && return 0
-    [[ -d $dir ]] || command mkdir -p -- $dir || return 1
-    data=$(command base64 -w0 < $image) && [[ -n $data ]] || return 1
-    {
-        for (( i = 1; i <= $#data; i += 4096 )); do
-            more=$(( i + 4096 <= $#data ))
-            if (( i == 1 )); then
-                print -rn -- $'\e_Ga=T,f=100,q=2,c='$cols,r=$rows,m=$more\;${data[i,i+4095]}$'\e\\'
-            else
-                print -rn -- $'\e_Gm='$more\;${data[i,i+4095]}$'\e\\'
-            fi
-        done
-    } > $file.$$ && command mv -f -- $file.$$ $file || { command rm -f -- $file.$$; return 1; }
-}
-
-# Print one layout: _ff_run full|medium|narrow|minimal [fastfetch arguments...]
+# Startup and clear use the same responsive renderer as ff. Layout names cap
+# the output at that size, so an explicit layout also fits a smaller window.
 _ff_run() {
-    local layout=$1 dir=${XDG_CONFIG_HOME:-$HOME/.config}/fastfetch
-    local -a colors logo box
+    local cap=$1 config_dir=${XDG_CONFIG_HOME:-$HOME/.config}/fastfetch
     shift
     if (( ! $+commands[fastfetch] )); then
         print -u2 'ff: fastfetch is not installed'
         return 127
     fi
-    if _ff_accent; then
-        colors=(--color-keys $REPLY --color-title $REPLY --logo-color-1 $REPLY --logo-color-2 $REPLY)
+    if (( $+commands[python3] )); then
+        FF_LOGO="${FF_LOGO-$HOME/Pictures/logos/rimuru.png}" FF_ZSH_VERSION="$ZSH_VERSION" \
+            command python3 -S "$config_dir/responsive.py" "$cap" "$@"
+    else
+        command fastfetch --config "$config_dir/minimal.jsonc" "$@"
     fi
-    if [[ -n $_ff_logo_box[$layout] ]] && _ff_image; then
-        box=(${=_ff_logo_box[$layout]})
-        if _ff_logo_file $REPLY $box[1] $box[2]; then
-            logo=(--logo-type raw --logo $REPLY --logo-width $box[1] --logo-height $box[2]
-                  --logo-padding-top $box[3] --logo-padding-left $box[4] --logo-padding-right $box[5])
-        fi
-    fi
-    [[ $layout == full ]] && layout=config
-    fastfetch --config $dir/$layout.jsonc $colors $logo "$@"
 }
 
-ff() {
-    local cols
-    _ff_columns
-    cols=$REPLY
-    if ! _ff_pick $cols; then
-        print -u2 "ff: too narrow ($cols cols)"
-        return 1
-    fi
-    _ff_run $REPLY "$@"
-}
-ff-full() { _ff_run full "$@" }
-ff-medium() { _ff_run medium "$@" }
-ff-compact() { _ff_run medium "$@" }
-ff-narrow() { _ff_run narrow "$@" }
+ff()         { _ff_run full "$@" }
+ff-full()    { _ff_run full "$@" }
+ff-medium()  { _ff_run compact "$@" }
+ff-compact() { _ff_run compact "$@" }
+ff-narrow()  { _ff_run minimal "$@" }
 ff-minimal() { _ff_run minimal "$@" }
 
-# The startup greeting: only on a terminal, and silent when nothing fits.
 _ff_greeting() {
-    [[ -t 1 ]] || return 0
-    _ff_columns
-    _ff_pick $REPLY ${FF_GREETING:-medium} || return 0
-    _ff_run $REPLY
+    [[ -t 1 && ${FF_GREETING:-full} != off ]] || return 0
+    _ff_run "${FF_GREETING:-full}"
+}
+
+# The introductory screen is owned by the first, idle ZLE prompt. Its
+# temporary keymap commits it before replaying the first keystroke in the
+# original keymap, including keys that invoke completion or external widgets.
+_ff_intro_begin() {
+    [[ $_ff_intro_state == pending && $CONTEXT == start ]] || return 0
+    _ff_intro_state=normal
+    if (( ${#jobstates} || ! $+functions[_ghostty_precmd] ||
+          ! $+functions[_ghostty_preexec] )) || ! _ff_intro_open; then
+        builtin zle -I
+        _ff_greeting
+        return 0
+    fi
+    _ff_intro_keymap=$KEYMAP
+    if ! builtin zle -K ff-intro; then
+        _ff_intro_close_fd
+        return 0
+    fi
+    _ff_intro_state=visible
+    _ff_intro_geometry=
+    # Archive any startup output before claiming the idle viewport. Ghostty
+    # only considers prompt marks on the primary screen when closing.
+    print -rn -- $'\e[22J\e[H' > /dev/tty
+    _ff_intro_paint
+    return 0
+}
+
+_ff_intro_open() {
+    # ZLE snapshots its poll descriptors before waiting for input. Register a
+    # stable pipe here, before that wait, and keep it registered for this intro.
+    local dir
+    dir=$(command mktemp -d "${TMPDIR:-/tmp}/zsh-fastfetch.XXXXXXXX") || return 1
+    local -i opened=0
+    if command mkfifo "$dir/timer" && exec {_ff_intro_fd}<> "$dir/timer"; then
+        opened=1
+    fi
+    zf_rm -f -- "$dir/timer"
+    zf_rmdir -- "$dir"
+    (( opened )) || return 1
+    _ff_intro_timer=0
+    if ! builtin zle -F -w "$_ff_intro_fd" _ff_intro_tick; then
+        exec {_ff_intro_fd}<&-
+        _ff_intro_fd=
+        return 1
+    fi
+}
+
+_ff_intro_close_fd() {
+    builtin zle -F "$_ff_intro_fd"
+    exec {_ff_intro_fd}<&-
+    _ff_intro_fd=
+    _ff_intro_timer=0
+}
+
+_ff_intro_commit() {
+    [[ $_ff_intro_state == visible ]] || return 0
+    # The panel is already on the primary screen. Relinquish repainting
+    # without writing to the terminal or invalidating ZLE's current prompt.
+    _ff_intro_state=normal
+    _ff_intro_close_fd
+    return 0
+}
+
+_ff_intro_key() {
+    local keys=$KEYS
+    _ff_intro_commit
+    builtin zle -K "$_ff_intro_keymap"
+    builtin zle -U -- "$keys"
+}
+
+_ff_intro_schedule() {
+    [[ $_ff_intro_state == visible ]] && (( ! _ff_intro_timer )) || return 0
+    _ff_intro_timer=1
+    _ff_intro_wait_generation=$_ff_intro_generation
+    (zselect -t 10; builtin print -ru "$_ff_intro_fd" -- .) &!
+}
+
+_ff_intro_tick() {
+    local tick
+    IFS= read -r -u "$1" tick
+    _ff_intro_timer=0
+    [[ $_ff_intro_state == visible ]] || return 0
+    if (( _ff_intro_wait_generation != _ff_intro_generation )); then
+        _ff_intro_schedule
+    else
+        _ff_intro_paint
+    fi
+    return 0
+}
+
+_ff_intro_paint() {
+    local frame generation=$_ff_intro_generation
+    local -i render_status
+    frame=$(FF_INTRO=1 FF_INTRO_GEOMETRY=$_ff_intro_geometry \
+        _ff_run "${FF_GREETING:-full}" 3> /dev/tty)
+    render_status=$?
+    if (( render_status == 75 || generation != _ff_intro_generation )); then
+        _ff_intro_schedule
+    elif (( render_status == 0 )) && [[ -n $frame ]]; then
+        _ff_intro_geometry=${frame%%$'\n'*}
+        builtin zle -I
+        print -rn -- "${frame#*$'\n'}" > /dev/tty
+    fi
+    return 0
+}
+
+_ff_intro_preexec() {
+    _ff_intro_commit
+    _ff_intro_command=$1
+}
+
+# Ghostty's close check uses prompt marks, not the shell's job table.
+# On a prompt with jobs, replace the final input mark with an output mark.
+# Ghostty clears the prompt row's mark on OSC 133 C at column zero.
+_ff_jobs_prompt() {
+    [[ $CONTEXT == start && -o promptpercent && $PS1 != *"$_ff_jobs_mark" ]] || return 0
+    (( ${#jobstates} && $+functions[_ghostty_precmd] )) || return 0
+    PS1+=$_ff_jobs_mark
+    builtin zle reset-prompt
+}
+
+_ff_jobs_unmark() {
+    PS1=${PS1%"$_ff_jobs_mark"}
+}
+
+_ff_clear() {
+    command clear -x "$@" || return
+    if [[ $_ff_intro_state == normal && $_ff_intro_command == clear &&
+          -t 1 && ${FF_GREETING:-full} != off ]] &&
+       (( ! ${#jobstates} )); then
+        _ff_intro_state=pending
+    elif (( $+commands[fastfetch] )); then
+        _ff_greeting
+    fi
+}
+
+_ff_start() {
+    (( $+commands[fastfetch] )) || return 0
+    [[ ${FF_GREETING:-full} == (full|wide|medium|compact|narrow|minimal) ]] || return 0
+    if [[ -n $_ff_intro_state ]]; then
+        _ff_greeting
+        return
+    fi
+    if [[ $TERM != xterm-ghostty || -z $GHOSTTY_SURFACE_ID ||
+          $_FF_GREETING_SURFACE == "$GHOSTTY_SURFACE_ID" ||
+          -n $TMUX$ZELLIJ$SSH_CONNECTION$SSH_TTY$HERDR_ENV ||
+          ! -t 0 || ! -t 1 || ! -o zle ]] ||
+       (( ! $+commands[python3] || $+functions[TRAPWINCH] )); then
+        _ff_greeting
+        return
+    fi
+
+    # A string trap is not listed in the functions table. Read the live trap
+    # table without running trap in a subshell, which resets string traps.
+    if ! zmodload zsh/zselect || ! zmodload zsh/parameter ||
+       ! zmodload -F zsh/files b:zf_rm b:zf_rmdir; then
+        _ff_greeting
+        return
+    fi
+    local snapshot
+    snapshot=$(command mktemp "${TMPDIR:-/tmp}/zsh-fastfetch-traps.XXXXXXXX") || { _ff_greeting; return; }
+    builtin trap >| "$snapshot"
+    local traps=$(<"$snapshot")
+    zf_rm -f -- "$snapshot"
+    if [[ $traps == *' WINCH'* || $traps == *' SIGWINCH'* ]]; then
+        _ff_greeting
+        return
+    fi
+
+    typeset -gx _FF_GREETING_SURFACE=$GHOSTTY_SURFACE_ID
+    typeset -g _ff_intro_state=pending _ff_intro_geometry= _ff_intro_fd=
+    typeset -g _ff_jobs_mark=$'%(1j.%{\e7\r\e]133;C\a\e8%}.)'
+    typeset -gi _ff_intro_generation=0 _ff_intro_wait_generation=0 _ff_intro_timer=0
+    autoload -Uz add-zle-hook-widget add-zsh-hook
+    builtin bindkey -N ff-intro
+    builtin zle -N _ff_intro_key
+    builtin zle -N _ff_intro_tick
+    builtin bindkey -M ff-intro -R $'\x00-\xff' _ff_intro_key
+    add-zle-hook-widget line-init _ff_intro_begin
+    add-zle-hook-widget line-init _ff_jobs_prompt
+    add-zle-hook-widget line-finish _ff_intro_commit
+    add-zle-hook-widget line-finish _ff_jobs_unmark
+    add-zsh-hook preexec _ff_intro_preexec
+    add-zsh-hook zshexit _ff_intro_commit
+    function TRAPWINCH {
+        if [[ $_ff_intro_state == visible ]]; then
+            (( ++_ff_intro_generation ))
+            _ff_intro_schedule
+        fi
+        return 0
+    }
+    if (( ! $+functions[TRAPCHLD] )) &&
+       [[ $traps != *' CHLD'* && $traps != *' SIGCHLD'* ]]; then
+        function TRAPCHLD {
+            if [[ $PS1 == *"$_ff_jobs_mark" ]] &&
+               (( ! ${#jobstates} )) && builtin zle; then
+                _ff_jobs_unmark
+                builtin zle reset-prompt
+            fi
+            return 0
+        }
+    fi
 }

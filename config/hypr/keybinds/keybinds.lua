@@ -30,22 +30,10 @@ bind(super("SHIFT + C"), hl.dsp.exec_cmd("hyprpicker -a"), "Pick a color (copies
 bind(super("F12"), hl.dsp.exec_cmd("bash " .. scripts .. "work-mode.sh menu"), "Choose a work mode")
 
 -- Session
-bind(super("L"), hl.dsp.exec_cmd(scripts .. "adaptive-hyprlock.py"), "Lock screen")
-bind(super("M"), function()
-    local command = "wlogout -b 3 -c 12 -r 12"
-    local monitor = hl.get_active_monitor()
-    if not monitor then
-        hl.exec_cmd(command .. " -m 24")
-        return
-    end
-
-    -- Center a 464 × 224 grid in the monitor's logical coordinates.
-    local mode = monitor.mode
-    local horizontal_margin = math.max(0, math.floor((mode.width - 464) / 2))
-    local vertical_margin = math.max(0, math.floor((mode.height - 224) / 2))
-    hl.exec_cmd(string.format("%s -L %d -R %d -T %d -B %d",
-        command, horizontal_margin, horizontal_margin, vertical_margin, vertical_margin))
-end, "Power menu")
+local lock_screen = hl.dsp.exec_cmd('"' .. scripts .. 'lock-session.sh"')
+bind(super("L"), lock_screen, "Lock screen", { dont_inhibit = true })
+bind("switch:on:Lid Switch", lock_screen, "Lock on lid close", { locked = true, dont_inhibit = true })
+bind(super("M"), hl.dsp.exec_cmd([[sh "${XDG_CONFIG_HOME:-$HOME/.config}/wlogout/menu.sh"]]), "Power menu")
 bind(super("SHIFT + B"), hl.dsp.exec_cmd("sh " .. scripts .. "monitors.sh"), "Monitor layout")
 
 -- Capture

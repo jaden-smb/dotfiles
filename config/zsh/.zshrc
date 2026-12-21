@@ -66,11 +66,14 @@ bindkey -M menuselect '^[[Z' reverse-menu-complete  # Shift+Tab
 
 # ── Greeting ──────────────────────────────────────────────────────────────────
 # Responsive Fastfetch sized to the window; also defines ff, ff-full, ff-medium, ff-narrow, ff-minimal.
-if [[ -r "${XDG_CONFIG_HOME:-$HOME/.config}/zsh/fastfetch.zsh" ]]; then
+if [[ -o interactive && -r "${XDG_CONFIG_HOME:-$HOME/.config}/zsh/fastfetch.zsh" ]]; then
     source "${XDG_CONFIG_HOME:-$HOME/.config}/zsh/fastfetch.zsh"
-    (( ! $+commands[fastfetch] )) || _ff_greeting
+
+    function clear { _ff_clear "$@" }
 fi
 
 # Syntax highlighting wraps ZLE widgets, so it loads after everything else.
 [[ ! -r /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ]] ||
     source /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
+
+(( ! $+functions[_ff_start] )) || _ff_start

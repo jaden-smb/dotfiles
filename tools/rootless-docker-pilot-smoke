@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+pilot=$(realpath -- "${BASH_SOURCE[0]%/*}/rootless-docker-pilot")
+workdir=$(mktemp -d "${TMPDIR:-/tmp}/rootless-docker-smoke.XXXXXXXX")
+project=pilot-smoke-${workdir##*.}
+project=${project,,}
+cd -- "$workdir"
+printf 'Private test logs and fixture: %s\n' "$workdir"
+d() { "$pilot" docker "$@"; }
+c() { d compose --env-file /dev/null -p "$project" -f compose.yaml "$@"; }
+trap 'if [[ -f compose.yaml ]]; then c stop >>stop.log 2>&1; fi' EXIT
+
+systemctl is-active ufw.service
+d info --format 'security={{json .SecurityOptions}} storage={{.Driver}} cgroups={{.CgroupDriver}}/{{.CgroupVersion}}'
+d compose version
+d buildx version
+d buildx inspect --bootstrap | awk '/^(Driver|Status):/ {print}'
+d pull docker.io/library/busybox:1.37.0-musl >pull.log 2>&1
+base=$(d image inspect --format '{{index .RepoDigests 0}}' docker.io/library/busybox:1.37.0-musl)
+printf 'FROM %s\nRUN mkdir -p /www && printf pilot-ok >/www/index.html\n' "$base" > Dockerfile
+image="$project:local"
+d buildx build --load --tag "$image" . >build.log 2>&1
+printf 'Buildx build and load passed with %s\n' "$base"
+mkdir -m 700 bind
+export PILOT_SMOKE_IMAGE=$image
+cat > compose.yaml <<'YAML'
+services:
+  web:
+    image: ${PILOT_SMOKE_IMAGE}
+    pull_policy: never
+    command: [httpd, -f, -p, "8080", -h, /www]
+    ports:
+      - target: 8080
+        published: "0"
+        host_ip: 127.0.0.1
+    healthcheck:
+      test: [CMD, wget, -qO-, "http://127.0.0.1:8080/"]
+      interval: 2s
+      timeout: 2s
+      retries: 5
+    volumes:
+      - ./bind:/pilot-bind
+      - data:/pilot-data
+  client:
+    image: ${PILOT_SMOKE_IMAGE}
+    pull_policy: never
+    command: [sleep, "300"]
+volumes:
+  data:
+YAML
+c up --detach --wait --wait-timeout 35 >up.log 2>&1
+[[ $(c exec -T client wget -qO- http://web:8080/) == pilot-ok ]]
+printf '%s\n' 'Compose health check, bridge traffic, and service DNS passed'
+c exec -T web sh -ec 'umask 077; printf bind-ok >/pilot-bind/marker; printf volume-ok >/pilot-data/marker'
+[[ $(stat -c '%u:%a' bind/marker) == "$(id -u):600" && $(cat bind/marker) == bind-ok ]]
+c exec -T -u 10001:10001 web sh -ec 'test ! -r /pilot-bind/marker && test ! -w /pilot-bind/marker'
+c stop web >>stop.log 2>&1
+c up --detach --wait --wait-timeout 35 web >>up.log 2>&1
+[[ $(c exec -T web cat /pilot-data/marker) == volume-ok ]]
+printf '%s\n' 'Bind ownership, non-root permission enforcement, and volume restart persistence passed'
+
+endpoint=$(c port web 8080)
+[[ $endpoint == 127.0.0.1:* ]]
+PILOT_SMOKE_PORT=${endpoint##*:} python3 - <<'PY'
+import collections
+import ipaddress
+import json
+import os
+import socket
+import subprocess
+import urllib.request
+
+port = int(os.environ["PILOT_SMOKE_PORT"])
+client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+with client.open(f"http://127.0.0.1:{port}/", timeout=2) as response:
+    if response.read() != b"pilot-ok":
+        raise SystemExit("Unexpected loopback response")
+
+checks = collections.Counter()
+interfaces = json.loads(subprocess.check_output(["ip", "-j", "address", "show"]))
+for interface in interfaces:
+    for address in interface.get("addr_info", []):
+        ip = ipaddress.ip_address(address["local"])
+        if ip.is_loopback:
+            continue
+        family = socket.AF_INET6 if ip.version == 6 else socket.AF_INET
+        scope = interface["ifindex"] if ip.is_link_local else 0
+        target = (str(ip), port, 0, scope) if family == socket.AF_INET6 else (str(ip), port)
+        with socket.socket(family, socket.SOCK_STREAM) as sock:
+            sock.settimeout(1)
+            if sock.connect_ex(target) == 0:
+                raise SystemExit("Unexpected connection to a non-loopback endpoint")
+        checks[f"IPv{ip.version}"] += 1
+print("Loopback HTTP passed. Same-host non-loopback probes blocked:", dict(checks))
+PY
+d stats --no-stream --format 'Smoke web CPU={{.CPUPerc}} memory={{.MemUsage}}' "$(c ps -q web)"
+"$pilot" status
+systemctl is-active ufw.service

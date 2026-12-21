@@ -138,11 +138,10 @@ Install these packages separately from the dotfiles. Check coverage with
   and uses PipeWire-compatible audio. Waybar scrolling and Hyprland volume-up
   follow the default sink and cap volume at 100%. SwayNC uses a 480 px control center and
   notification window with its current dark theme.
-- Hyprlock captures and blurs the desktop directly; Super+L no longer requires an
-  untracked lock-screen script. Wlogout uses the same locker.
+- Super+L and Wlogout use the same Hyprlock launcher and solid charcoal lock screen.
 - Zsh loads the shared `aliasrc`, uses `eza`, creates its history directory, and
   skips optional tools that are absent. Fastfetch replaces the Neofetch config;
-  its greeting picks a layout for the window width (see "Terminal greeting").
+  its greeting picks a layout for the terminal geometry (see "Terminal greeting").
 - The installer discovers the configs present in the repository and seeds a
   fallback Rofi palette without overwriting an existing generated palette.
   GTK, Qt, Hyprpanel, and the existing desktop themes remain available; Hyprpanel
@@ -211,10 +210,9 @@ run `wallpaper.sh IMAGE` again with your selected image, or `theme.py` alone to
 restore the default accent. Wallpaper state is kept
 outside the cache, and restoration does not regenerate colors on every login.
 
-Hyprlock uses a blurred screenshot of the current desktop. Changing a desktop
-wallpaper does not modify SDDM. The old `sddm_rEFInd_bg.sh` helper is retained
-only as historical configuration; its Sugar Candy and rEFInd paths do not
-represent the current login screen.
+Hyprlock uses the same opaque charcoal background on every display. Desktop
+wallpaper changes are independent of Hyprlock and SDDM. The old
+`sddm_rEFInd_bg.sh` helper documents the historical Sugar Candy and rEFInd setup.
 
 ### Check the setup
 
@@ -255,7 +253,7 @@ dotfiles/
 │   ├── wlogout/     # logout screen
 │   ├── swaync/      # notification center
 │   ├── wal/         # tracked palette templates
-│   ├── fastfetch/   # system information: full, medium, narrow and minimal layouts
+│   ├── fastfetch/   # responsive greeting and Fastfetch module profiles
 │   ├── Thunar/      # archive action and helper
 │   ├── zed/         # editor preferences
 │   ├── zsh/         # Zsh config (ZDOTDIR); fastfetch.zsh holds the ff commands
@@ -336,7 +334,7 @@ exits 1 when something needs attention. Typical fixes:
 | `.pacnew` files | `sudo pacdiff` |
 | Orphans | review `pacman -Qdt`, then `sudo pacman -Rns $(pacman -Qdtq)` |
 | Package lists differ | `packages/update.sh` and commit |
-| Last backup is old | plug in the `BACKUP` drive; the timer runs within the day |
+| Last backup is old | Connect the `BACKUP` drive and check the status and journal in [Backups](#backups). |
 
 The pacman cache and mirror list maintain themselves (`paccache.timer`,
 `reflector.timer`).
@@ -462,77 +460,72 @@ The pacman cache and mirror list maintain themselves (`paccache.timer`,
 
 ### Terminal greeting
 
-New shells print the medium layout with Rimuru (or the text layout in narrow
-windows); `ff` prints the largest layout that fits the terminal.
+A fresh, direct Ghostty Zsh shell with native shell integration shows the
+greeting in the primary viewport. Any startup output is moved to scrollback
+first. While the first prompt is idle, consecutive resize events are
+debounced. Once the terminal settles, the greeting and its Rimuru placement
+are replaced together. The first keystroke stops live updates and is replayed
+through the original Zsh keymap. The panel stays above the prompt and scrolls
+with subsequent command output.
 
-| Layout | Needs | Measured | Shows |
-| --- | --- | --- | --- |
-| Full | 100 columns | ~88 | Rimuru 40x14 cells, host, displays, theme, terminal, font, CPU, GPU, memory, 2-row palette |
-| Medium | 54 columns | ~49 | Rimuru 17x6 cells, OS, kernel, uptime, packages, WM, short CPU, memory, compact palette |
-| Narrow | 34 columns | ~29 | OS, kernel, uptime, short CPU, memory; no image or palette |
-| Minimal | 33 columns | ~29 | OS, kernel, uptime, memory |
+| Layout | Minimum terminal size | Contents |
+| --- | --- | --- |
+| Wide | 100 × 26 | Rimuru on the left, all configured modules, ANSI color blocks when they fit |
+| Compact | 58 × 12 | Smaller side-by-side Rimuru, shorter values and keys, color blocks from 64 columns when both rows fit |
+| Vertical | 32 × 16 | Centered Rimuru above the compact information. Uses the minimal layout if the image cannot fit. |
+| Minimal | 20 × 8 | OS, memory, kernel and uptime |
+| Ultra-minimal | 10 × 4 | Space permitting, OS and memory with shorter values. Smaller windows reserve the display for Zsh. |
 
-Below 33 columns nothing is printed. Each threshold is calculated, not tuned:
-logo area (padding + image or ASCII logo) + label column + value budget + a
-2-column margin. Every value is cut to its budget with fastfetch's `{value:-N}`
-truncation, so long CPU or monitor names, extra displays, many packages or a
-long uptime cannot widen a layout; the tests check every format string against
-its budget and render every layout. The short CPU name (`Intel i5-1035G1 (8T)`)
-comes from `config/fastfetch/cpu-short.awk`. Keys use the wallpaper accent from
-the theme tokens (ANSI blue without them); the palette is the terminal's own ANSI colors.
+The wide breakpoint covers the 20 output rows measured with two displays,
+three reserved prompt rows, and room for extra device lines. Side-by-side
+layouts budget 54 and 33 columns for text respectively, including labels.
+Vertical fits the image to the rows left above the seven compact modules.
+Every layout leaves a safety column before the right margin.
 
-**Resizing.** Two different things happen in a tiled Ghostty window:
+The renderer measures the current PTY, including the viewport pixels Ghostty
+reports, and bounds image placement using both cell dimensions. Dynamic
+frames use Kitty graphics' local file transfer for the original
+`~/Pictures/logos/rimuru.png`. The terminal derives the image height from its
+source aspect ratio. The renderer replaces its own graphic and the idle
+viewport, then returns the cursor to a marked prompt below the panel. Theme
+tokens supply the existing accent. Missing image files, unsupported graphics,
+and PTYs without pixel dimensions fall back to text.
 
-1. *Rendering at the right width.* `ff` and the greeting ask the terminal for its
-   size (`stty size`) instead of trusting `$COLUMNS`, which zsh only updates at
-   the prompt: a shell started while Hyprland is still tiling its new window,
-   or busy when a split happens, would otherwise pick a layout for the old width.
-2. *Resizing after rendering.* Fastfetch output is static text plus an image.
-   When Hyprland later narrows the window below a layout's width, Ghostty
-   rewraps the printed lines, so the text slides under the image and the
-   palette breaks. Neither Ghostty nor Fastfetch can redraw old output, and
-   redrawing on SIGWINCH would mean clearing the screen or scrollback, so this
-   setup does not try. Instead the greeting stops at the medium layout
-   (Rimuru, 49 columns), which survives one split of a full-width window, and
-   uses the narrow text layout where medium does not fit; `ff-full` is printed
-   only when you ask. `FF_GREETING=narrow` makes every greeting text-only. To redraw after a resize, run
-   `ff` again; it only appends (press Ctrl+L first for a clean screen; the
-   scrollback is kept).
+Run `clear` to clear the visible screen, preserve scrollback, and start a
+fresh greeting. A standalone interactive `clear` re-arms live resizing in
+a supported shell. In a function, compound command, nested shell, or terminal
+without the live hooks, the greeting is rendered statically. `ff` always
+appends a static panel. Once the greeting becomes static, resizing uses
+Ghostty's ordinary reflow. Shrinking can wrap old text or move part of the
+panel into scrollback. The next `clear` or `ff` measures again. While a live
+greeting is resizing, its previous frame may briefly be truncated before
+the replacement appears.
 
-**Image.** The logo is `~/Pictures/logos/rimuru.png` (not tracked; change it with
-`FF_LOGO`), sent through the Kitty graphics protocol with the PNG data inline,
-so it shows both in Ghostty directly and inside herdr panes (herdr draws Kitty
-images itself; its `[terminal] kitty_graphics` setting, on by default, must stay
-on). Fastfetch's own `kitty-direct` sends only a file path, which herdr does not
-draw, and its `kitty` type waits two seconds for a terminal reply, so `ff`
-builds the escape sequence once with `base64`, keeps it in
-`~/.cache/fastfetch-logo/` (rebuilt when the PNG changes; the PNG is only read)
-and passes it to fastfetch as a `raw` logo. The terminal stretches the image to
-the cell box it is given, so the boxes in `config/zsh/fastfetch.zsh` match the
-image's 1.36:1 shape in Ghostty's 10x21 px cells (within 1%). Fastfetch's
-`--logo-position top` leaves a four-line gap under an image, so narrow
-terminals get no image rather than a stacked one. Over SSH, inside tmux or
-Zellij, when piped, or when the file is missing, full and medium use the Arch
-ASCII logo.
+Ghostty's context-sensitive close confirmation remains enabled. The greeting
+and ordinary idle prompts close immediately. For jobs still tracked by Zsh,
+the prompt marks the current line busy so Ghostty asks for confirmation.
 
-Commands:
-
-- `ff` prints the layout that fits now; `ff-full`, `ff-medium`, `ff-narrow` and
-  `ff-minimal` force one (a layout too wide for the window is clipped, not
-  wrapped). `ff-compact` is the old name of `ff-medium`. Extra arguments go to
-  fastfetch.
-- `FF_GREETING=full|medium|narrow|minimal|off` (for example in `~/.zshenv`)
-  sets the largest greeting layout on one machine; the default is `medium`.
-  `FF_LOGO=''` keeps the ASCII logo.
+- `ff-full`, `ff-compact` (`ff-medium`) and `ff-minimal` (`ff-narrow`) cap the
+  layout. Explicit Fastfetch flags are passed directly to Fastfetch.
+- `FF_GREETING=full|compact|minimal|off` caps the greeting. The default is
+  `full`. The old `medium` and `narrow` names also work.
+- `FF_LOGO` can point to another PNG. Set `FF_LOGO=''` for text-only output.
 
 ### Power and lid settings
 
 The current system uses `system/zram/zram-generator.conf` to create a zstd zram
-swap device sized to half of RAM. `/etc/systemd/logind.conf.d/10-ac-awake.conf`
-keeps the lid close action from suspending the laptop while on external power.
-These root-owned files are captured in the repo but are not installed by
-`install.sh`. Review them before copying to `/etc/systemd/` on a new machine.
-The hibernation setup below is a separate, machine-dependent procedure.
+swap device sized to half of RAM. Hyprland requests an immediate lock when
+`Lid Switch` closes. The existing logind policy keeps the laptop awake on AC
+and when logind detects a docked setup. The external display remains available
+for authentication and continued use with the lid closed. Undocked on battery,
+logind suspends on lid close. Hypridle requests a lock before suspend and waits
+for compositor confirmation within logind's sleep delay.
+
+`system/logind/10-ac-awake.conf` records the active root-owned override. To
+suspend on AC when undocked, set `HandleLidSwitchExternalPower=suspend` in that
+override with administrator approval and keep `HandleLidSwitchDocked=ignore` for
+continued docked use. Install and apply system policy separately from
+`install.sh`.
 
 ### SDDM Silent
 
@@ -572,34 +565,134 @@ and the systemd initramfs hook.
 
 ### Backups
 
-`config/restic/` backs up `$HOME` to a restic repository on an external drive
-with the filesystem label `BACKUP`. Caches, SDKs, package downloads and build
-output are skipped (`excludes.txt`). A user timer runs it daily, and at the next
-boot if the laptop was off. Without the drive it logs a skip and exits.
-Snapshots are kept 7 daily, 4 weekly and 12 monthly; on Sundays it also re-reads
-5% of the data to verify the repository.
+The user timer backs up `$HOME` daily with a delay of up to 30 minutes and
+catches up on a missed run when the user manager starts. The wrapper finds the
+filesystem labeled `BACKUP`, uses its existing mount or mounts it with UDisks,
+and opens `restic/$(uname -n)` on that drive. A service override for
+`BACKUP_LABEL` also needs to be exported in shells that run the wrapper directly.
 
-The repository password lives in the desktop keyring, not on disk. Keep a
-copy in a password manager too: without it the backup cannot be restored.
+Restic reads the password from the desktop keyring. Keep a recovery copy in
+your password manager and make sure you can access it from another machine.
+Use `init` only to set up a new repository.
 
 ```bash
-# Once: label the drive BACKUP (or override BACKUP_LABEL with
-# `systemctl --user edit restic-backup`), then store the password and create the repository.
+# First-time setup on a new drive
 secret-tool store --label='restic home backup' service restic repository home-backup
 ~/.config/restic/backup.sh init
 
-# Enable the timer (the installer links the folder but does not enable units).
+# Install the user units
 systemctl --user link ~/.config/restic/restic-backup.service
 systemctl --user enable --now ~/.config/restic/restic-backup.timer
 
-# Run now, then inspect.
-systemctl --user start restic-backup && journalctl --user -u restic-backup -e
-~/.config/restic/backup.sh snapshots
-~/.config/restic/backup.sh restore latest --target /tmp/restore --include ~/Documents
+# Inspect the timer and the most recent attempt, even with the drive unplugged
+systemctl --user list-timers restic-backup.timer
+systemctl --user show restic-backup.service -p Result -p ExecMainStatus
+~/.config/restic/backup.sh status
+journalctl --user -u restic-backup.service -n 60
 ```
 
-Docker volumes (for example database data) are outside `$HOME` and are not
-included; dump them into `~/Documents` with `pg_dump` if they matter.
+The wrapper keeps the latest run state, stage, exit code and last successful
+snapshot timestamp in `${XDG_STATE_HOME:-$HOME/.local/state}/restic-backup/status`.
+`doctor.sh` uses the same record. A timestamp of `unknown` means this wrapper
+has yet to record a complete snapshot. To establish earlier snapshot history,
+list the snapshots on the drive and compare their times against the journal.
+Snapshot metadata alone cannot establish whether a previous backup exited
+with unreadable source files.
+
+| Reported outcome | Meaning |
+| --- | --- |
+| `successful`, exit 0 | Restic completed the snapshot and scheduled maintenance. |
+| `skipped`, exit 75 | The drive is disconnected. systemd accepts this as a normal exit and records `ExecMainStatus=75`. |
+| `failed`, other nonzero exit | See the reported stage and journal. Restic backup exit 3 means it created an incomplete snapshot. |
+| `running` | The backup is in progress. If the service has stopped, check the journal for an abrupt termination. |
+
+The timestamp advances when `restic backup` exits successfully. A later
+retention or integrity-check failure leaves the new timestamp recorded and
+the run marked failed. A skip or incomplete backup preserves the previous
+timestamp. To run the full scheduled job on demand, use
+`systemctl --user start restic-backup.service`. The existing retention policy
+keeps 7 daily, 4 weekly and 12 monthly scheduled snapshots and prunes expired
+data. Sunday runs also read a 5% sample during an integrity check.
+
+#### Snapshot and integrity verification
+
+With the drive connected and the keyring unlocked, run these when the backup
+service is idle. The checks can take a repository lock. Use the hostname of the
+machine that created the repository when locating it during disaster recovery.
+
+```bash
+backup="$HOME/.config/restic/backup.sh"
+"$backup" snapshots --tag scheduled
+"$backup" check
+"$backup" check --read-data
+```
+
+Review snapshot dates, source host and paths. `check` validates repository
+structure. `--read-data` reads and validates every pack, which can take
+considerably longer. If time is limited, use `check --read-data-subset=5%` for
+a sample. If a check fails, retain the journal and check the drive connection,
+filesystem and hardware before attempting any repository repair.
+
+#### Restore drill
+
+Choose a snapshot ID from the listing. Pick an existing non-sensitive file
+with a known reference copy matching that snapshot, plus a known symlink if
+available. The paths shown below are examples. Use the original absolute home
+path in the snapshot selector, especially when restoring on another machine.
+The include paths are relative to that selected subtree.
+
+```bash
+backup="$HOME/.config/restic/backup.sh"
+snapshot=SNAPSHOT_ID
+original_home=/home/jaden
+file=Documents/example.txt
+link=Documents/example-link
+target=$(mktemp -d -t restic-restore.XXXXXXXX)
+
+"$backup" ls "$snapshot" "$original_home/Documents"
+"$backup" restore "$snapshot:$original_home" --target "$target" --verify \
+    --include "/$file" --include "/$link"
+
+# Compare against known copies from the same point in time
+sha256sum -- "$original_home/$file" "$target/$file"
+stat -c '%a %n' -- "$original_home/$file" "$target/$file"
+test -L "$target/$link" &&
+    test "$(readlink -- "$original_home/$link")" = "$(readlink -- "$target/$link")"
+```
+
+For a file-only drill, omit the symlink include and verification. A restored
+symlink should preserve the stored target string. A relative link may resolve
+inside the restore directory if its target was also restored. An absolute
+link still refers to the original absolute path. A link whose target is absent
+can remain dangling. After inspection, selectively copy the recovered files to
+their intended locations.
+
+On a replacement machine, locate the mounted drive's existing
+`restic/<original-hostname>` directory and use Restic directly with
+`--repo /path/to/repository`. Unset any inherited `RESTIC_PASSWORD_COMMAND`,
+`RESTIC_PASSWORD_FILE` or `RESTIC_PASSWORD` so Restic prompts for the recovery
+password interactively. Use the same snapshot, check and restore arguments.
+
+#### Coverage and troubleshooting
+
+- Restic includes regular home files and hidden configuration on the same
+  filesystem. It stores symlinks as links. For these dotfiles, the checkout
+  under `~/dotfiles` provides the content behind the config symlinks.
+- `config/restic/excludes.txt` omits caches, downloads and generated output.
+  Android SDK files and JetBrains Toolbox-installed binaries are excluded.
+  Android projects, JetBrains user settings and a `~/yay` checkout remain
+  eligible. Review `CACHEDIR.TAG` directories and broad names such as
+  `node_modules` and `.venv` if you keep irreplaceable content there.
+- Other filesystems mounted under home and system data outside home require
+  separate coverage. Export any important Docker volumes, VM disks or databases
+  outside the backup scope to a covered location or back them up separately.
+- For a skipped run, connect the drive and inspect its filesystem label with
+  `lsblk -f`. For a mount or repository error, check the mount and repository
+  directory on the drive. If the hostname changed, locate the original
+  repository before proceeding.
+- For a password or keyring error, unlock the desktop keyring and retry a
+  snapshot listing. For backup exit 3, inspect the journal for unreadable paths
+  and correct access before running another backup.
 
 ### Security lab VMs
 
@@ -625,13 +718,22 @@ to the config files, and **normal** (or a reboot) returns to them. Choose a mode
 with **Super+F12** or by clicking the bar indicator, which appears only outside
 normal mode. You can also run `work-mode.sh focus` directly.
 
-| Mode | Power profile | Notifications | Idle lock and screen off | Other |
-|---|---|---|---|---|
-| normal | balanced, power-saver on battery | on | on | configured effects |
-| focus | as normal | do not disturb | on | |
-| media | as normal | do not disturb | off | |
-| game | performance | do not disturb | off | animations, blur and shadows off |
-| lab | performance | on | on | starts the `lab` network and virt-manager |
+| Mode | Power profile | Notifications | Other |
+|---|---|---|---|
+| normal | balanced, power-saver on battery | on | configured effects |
+| focus | as normal | do not disturb | |
+| media | as normal | do not disturb | |
+| game | performance | do not disturb | animations, blur and shadows off |
+| lab | performance | on | starts the `lab` network and virt-manager; pauses clipboard history |
+
+Hypridle stays active in every mode. Without an idle inhibitor, the session
+locks after 10 minutes on either power source and the displays turn off after
+15 minutes on battery. Visible playback can inhibit idle through Wayland
+(for example, mpv with its default `--stop-screensaver=yes`). Focused fullscreen
+windows inhibit idle when they advertise game content or use a Steam game class
+such as `steam_app_12345`. These inhibitors apply across work modes. Manual
+locking, lid locking, and prepare-for-sleep handling still apply during playback
+and gaming.
 
 `system/udev/99-power-profile.rules` switches to power-saver when the charger is
 unplugged and back to balanced when it is plugged in, except in game and lab mode:
@@ -640,6 +742,48 @@ unplugged and back to balanced when it is plugged in, except in game and lab mod
 sudo install -m644 system/udev/99-power-profile.rules /etc/udev/rules.d/
 sudo udevadm control --reload
 ```
+
+### Desktop privacy
+
+**Screen capture permissions.** `hyprland.lua` sets
+`ecosystem.enforce_permissions`. These are allowed without asking: grim
+(screenshots), xdg-desktop-portal-hyprland (browser and app sharing, which
+shows its own window/monitor picker), and hyprpicker. Hyprlock may never
+capture the screen. WayVNC and any other capture client get an allow/deny
+prompt from `hyprland-dialog`. If that helper is missing, Hyprland silently
+stops enforcing, so `doctor.sh` checks for it. Rules apply to new clients on
+config reload, and log out and back in to recheck running ones. Region
+recording (`record.sh`, gpu-screen-recorder) captures through the
+`gsr-kms-server` helper, which has `cap_sys_admin` and bypasses Hyprland's
+rules. For prompted capture instead, record with `-w portal`.
+
+**Clipboard history.** Text and images, at most 200 entries, stored in
+`~/.cache/cliphist/db` (mode 600). Copies that a password manager marks
+sensitive are not stored. The two watchers run as transient systemd user units
+(`clipboard-history-text`, `clipboard-history-image`):
+
+```bash
+clipboard.sh status          # recording | paused
+clipboard.sh pause | resume  # what Lab mode does on entry and exit
+clipboard.sh wipe            # clear the history
+```
+
+Lab mode pauses recording, and switching to any other mode resumes it. A login
+while Lab mode is still recorded stays paused. If a pause or resume fails, a
+critical notification says so.
+
+**Tablet monitor (Super+Shift+B).** WayVNC is optional, never installed or
+started automatically, and listens only on `127.0.0.1:5901`. The script will
+not start it unless `~/.config/wayvnc/config` has `enable_auth=true` plus
+`rsa_private_key_file` (or TLS `certificate_file`/`private_key_file`) and login
+credentials. The tablet connects through an authenticated private channel:
+`adb reverse tcp:5901 tcp:5901` over USB, or
+`ssh -N -L 5901:127.0.0.1:5901 user@host`. Do not open port 5901 in a
+firewall.
+
+**Lock screen.** Hyprlock draws an opaque background
+(`disable_screencopy = true`), and it is also denied capture permission, so
+the desktop never shows behind the lock.
 
 ### Fresh install checklist
 

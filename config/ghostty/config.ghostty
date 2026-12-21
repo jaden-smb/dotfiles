@@ -2,6 +2,9 @@
 # Colors come from config/theme/theme.py (Concept C); "?" makes the file optional.
 config-file = ?~/.cache/theme/ghostty
 
+# Keep idle terminal event waits out of Linux I/O pressure accounting.
+async-backend = epoll
+
 # ANSI colors: navy, slate blue, cyan, and periwinkle.
 
 # Keep text opaque while Hyprland blurs the transparent background.

@@ -27,6 +27,20 @@ hl.window_rule({
     opacity = "1",
 })
 
+-- Native games can mark their surface as game content. Proton/XWayland
+-- Steam games commonly identify their windows with a steam_app_<id> class.
+-- In both cases, leaving fullscreen or losing focus releases the rule.
+hl.window_rule({
+    name = "focused-fullscreen-game",
+    match = { content = "game", focus = true, fullscreen_state_internal = 2 },
+    idle_inhibit = "focus",
+})
+hl.window_rule({
+    name = "focused-fullscreen-steam-game",
+    match = { class = "[Ss]team_app_[0-9]+", focus = true, fullscreen_state_internal = 2 },
+    idle_inhibit = "focus",
+})
+
 hl.layer_rule({ match = { namespace = "logout_dialog" }, blur = true, ignore_alpha = 0.1 })
 hl.layer_rule({ match = { namespace = "gtk-layer-shell" }, blur = true, ignore_alpha = 0.1 })
 hl.layer_rule({ match = { namespace = "awww" }, blur = true })

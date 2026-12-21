@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+unit=rootless-docker-pilot.service
+context=workstation-rootless-pilot
+runtime=${XDG_RUNTIME_DIR:?Run this from the workstation user session}
+state=${XDG_DATA_HOME:-$HOME/.local/share}/workstation-rootless-pilot
+socket=$runtime/rootless-docker-pilot/docker.sock
+script=$(realpath -- "${BASH_SOURCE[0]}")
+config=${script%/*}/rootless-docker-pilot.json
+tools=${PILOT_BIN_DIR:-/usr/bin}
+
+die() {
+    printf '%s\n' "$*" >&2
+    exit 1
+}
+
+(( EUID != 0 )) || die "Run the pilot as the daily user."
+[[ $runtime == /* && $state == /* ]] || die "Use absolute XDG paths."
+[[ $(stat -c '%u:%a' -- "$runtime") == "$EUID:700" ]] ||
+    die "The user runtime directory must belong to this user and have mode 0700."
+
+docker_cli() {
+    env -u DOCKER_HOST -u DOCKER_CONTEXT -u DOCKER_TLS_VERIFY -u DOCKER_CERT_PATH \
+        -u BUILDX_BUILDER -u BUILDX_CONFIG -u BUILDKIT_HOST \
+        DOCKER_CONFIG="$state/cli" docker "$@"
+}
+
+case ${1:-} in
+    start)
+        for program in docker dockerd newuidmap newgidmap; do
+            command -v "$program" >/dev/null || die "Missing executable: $program"
+        done
+        [[ $tools == /* && -x $tools/rootlesskit && -x $tools/slirp4netns ]] ||
+            die "RootlessKit and slirp4netns are required in the selected tool directory."
+        install -d -m 700 -- "$state" "$state/cli" "$state/engine"
+        for dir in "$state" "$state/cli" "$state/engine"; do
+            [[ ! -L $dir && $(stat -c '%u:%a' -- "$dir") == "$EUID:700" ]] ||
+                die "Pilot state requires private, user-owned directories."
+        done
+        dockerd --validate --config-file="$config"
+        if docker_cli context inspect "$context" >/dev/null 2>&1; then
+            endpoint=$(docker_cli context inspect --format '{{.Endpoints.docker.Host}}' "$context")
+            [[ $endpoint == "unix://$socket" ]] || die "Pilot context points to another endpoint."
+        else
+            docker_cli context create "$context" --docker "host=unix://$socket"
+        fi
+        if ! systemctl --user is-active --quiet "$unit"; then
+            systemd-run --user --collect --unit="$unit" \
+                --property=Type=exec --property=Delegate=yes \
+                --property=RuntimeDirectory=rootless-docker-pilot \
+                --property=RuntimeDirectoryMode=0700 \
+                --property=TimeoutStopSec=120s \
+                --setenv="XDG_RUNTIME_DIR=$runtime" \
+                --setenv="XDG_DATA_HOME=${state%/*}" \
+                --setenv="PILOT_BIN_DIR=$tools" \
+                "$script" run-daemon
+        fi
+        for ((attempt=0; attempt<45; attempt++)); do
+            if info=$(docker_cli --context "$context" info \
+                --format '{{json .SecurityOptions}} {{.DockerRootDir}}' 2>/dev/null); then
+                [[ $info == *'"name=rootless"'* && $info == *" $state/engine" ]] ||
+                    die "Endpoint failed the rootless and data directory identity check."
+                printf '%s\n' "Rootless pilot is ready."
+                exit 0
+            fi
+            systemctl --user is-active --quiet "$unit" || break
+            sleep 1
+        done
+        die "Pilot did not become ready. Inspect its user journal and stop it if needed."
+        ;;
+    run-daemon)
+        run=${socket%/*}
+        [[ ${RUNTIME_DIRECTORY:-} == "$run" ]] || die "Start the daemon using the start command."
+        export XTABLES_LOCKFILE="$run/xtables.lock"
+        export PATH="$tools:/usr/bin"
+        exec "$tools/rootlesskit" --state-dir="$run/rootlesskit" \
+            --net=slirp4netns --port-driver=builtin --disable-host-loopback \
+            --slirp4netns-sandbox=auto --slirp4netns-seccomp=auto \
+            --copy-up=/etc --copy-up=/run --propagation=rslave \
+            /usr/bin/dockerd --rootless --config-file="$config" \
+            --host="unix://$socket" --group=root \
+            --data-root="$state/engine" --exec-root="$run/exec" --pidfile="$run/dockerd.pid"
+        ;;
+    docker)
+        shift
+        # Address the exact socket even if the saved context is edited later.
+        docker_cli --host "unix://$socket" "$@"
+        ;;
+    status)
+        systemctl --user show "$unit" -p ActiveState -p SubState -p CPUUsageNSec -p MemoryCurrent
+        ;;
+    stop)
+        systemctl --user stop "$unit"
+        ;;
+    *)
+        die "Usage: $script {start|stop|status|docker [command ...]}"
+        ;;
+esac
