@@ -1,70 +1,234 @@
-.blank-window {
-  background: transparent;
+.control-center {
+  background: alpha(@bg, 0.86);
+  color: @text;
+  border-radius: 18px;
+  box-shadow: inset 0 0 0 1px alpha(@subtle, 0.54);
 }
 
-.control-center {
-  background: alpha(@bg, 0.92);
-  color: @foreground;
-  border: 1px solid @outline;
-  border-radius: 18px;
-  margin: 8px;
+.control-center .widget {
+  border-radius: 0;
+  margin: 0 13px;
+  padding: 0;
+}
+
+.control-center .widget-title {
+  margin-top: 12px;
+  padding-bottom: 8px;
+}
+
+.control-center .widget-title > label {
+  color: @text;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.control-center .widget-title > button,
+.control-center .widget-buttons-grid flowboxchild > button,
+.control-center .notification-group-buttons button,
+.control-center .widget-mpris button {
+  background: @surface;
+  color: @text;
+  border: 0;
+  border-radius: var(--control-radius);
+  box-shadow: none;
+  min-height: 28px;
+  padding: 2px 8px;
+  transition: var(--widget-motion);
+}
+
+.control-center .widget-title > button:hover,
+.control-center .widget-buttons-grid flowboxchild > button:hover,
+.control-center .notification-group-buttons button:hover,
+.control-center .widget-mpris button:hover {
+  background: @overlay;
+}
+
+.control-center .widget-title > button:active,
+.control-center .widget-buttons-grid flowboxchild > button:active,
+.control-center .notification-group-buttons button:active,
+.control-center .widget-mpris button:active {
+  background: @accent;
+  color: @on_accent;
+}
+
+.control-center .widget-title > button:disabled,
+.control-center .widget-mpris button:disabled {
+  background: transparent;
+  color: @notification_secondary;
+  opacity: 0.65;
+}
+
+.control-center .widget-dnd {
+  padding: 8px 0;
+  border-top: 1px solid alpha(@subtle, 0.45);
+}
+
+.control-center .widget-dnd label {
+  color: @text;
+  font-size: 13px;
+}
+
+.control-center .widget-dnd switch {
+  background: @overlay;
+  border: 1px solid @subtle;
+  border-radius: 16px;
+  min-height: 22px;
+  min-width: 42px;
+  transition: var(--widget-motion);
+}
+
+.control-center .widget-dnd switch:checked {
+  background: @accent;
+  border-color: @accent;
+  color: @on_accent;
+}
+
+.control-center .widget-dnd switch:checked:focus-visible {
+  outline-color: @on_accent;
+}
+
+.control-center .widget-dnd switch slider {
+  background: @text;
+  border-radius: 50%;
+  min-height: 18px;
+  min-width: 18px;
+  margin: 1px;
+}
+
+.control-center .widget-dnd switch:checked slider {
+  background: @on_accent;
+}
+
+.control-center .widget-buttons-grid {
+  padding: 2px 0 10px;
+}
+
+.control-center .widget-buttons-grid flowboxchild {
+  padding: 0 2px;
+}
+
+.control-center .widget-buttons-grid flowboxchild > button {
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.control-center .widget-buttons-grid flowboxchild > button.toggle:checked {
+  background: mix(@surface, @accent, 0.26);
+  box-shadow: inset 0 -2px @accent;
+}
+
+.control-center .widget-mpris .widget-mpris-player {
+  background: @surface;
+  border-radius: var(--card-radius);
+  box-shadow: none;
+  margin: 0 0 8px;
+}
+
+.control-center .widget-mpris .widget-mpris-player .mpris-background {
+  opacity: 0;
+  filter: none;
+}
+
+.control-center .widget-mpris .widget-mpris-player .mpris-overlay {
+  background: @surface;
   padding: 8px;
+}
+
+.control-center .widget-mpris .widget-mpris-album-art {
+  background: @overlay;
+  border-radius: var(--control-radius);
+  box-shadow: none;
+}
+
+.control-center .widget-mpris .mpris-overlay .widget-mpris-title {
+  color: @text;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.control-center .widget-mpris .mpris-overlay .widget-mpris-subtitle {
+  color: @notification_secondary;
+  font-size: 12px;
+}
+
+.control-center .widget-mpris .mpris-overlay > box > button {
+  min-width: 28px;
+  padding: 2px;
+}
+
+.control-center .widget-notifications {
+  border-top: 1px solid alpha(@subtle, 0.45);
+  margin-bottom: 12px;
+  padding-top: 6px;
 }
 
 .control-center .control-center-list {
   background: transparent;
 }
 
+.control-center .control-center-list-placeholder {
+  color: @notification_secondary;
+  opacity: 1;
+}
+
+.control-center .control-center-list-placeholder image {
+  -gtk-icon-transform: scale(0.34);
+  margin: -28px 0;
+}
+
 .control-center .notification-row .notification-background {
-  padding: 4px 0;
+  padding: 3px 2px;
 }
 
-.notification-group {
+.control-center .notification-group {
+  background: transparent;
+  border-radius: var(--card-radius);
   margin: 2px 0;
+  transition-duration: 140ms;
 }
 
-.notification-group .notification-group-headers,
-.notification-group .notification-group-headers .notification-group-header,
-.notification-group .notification-group-headers .notification-group-icon {
-  color: @foreground;
+.control-center .notification-group:focus-visible,
+.control-center .notification-row:focus-visible {
+  outline: 2px solid @accent;
+  outline-offset: -2px;
 }
 
-.notification-group .notification-group-buttons button {
-  color: @secondary;
+.control-center .notification-group.collapsed.not-expanded {
+  opacity: 0.78;
 }
 
-.widget {
-  margin: 5px;
-  padding: 6px;
+.control-center .notification-group .notification-group-headers,
+.control-center .notification-group .notification-group-buttons {
+  color: @text;
+  margin: 0 8px;
 }
 
-.widget-title,
-.widget-dnd {
-  color: @foreground;
+.control-center .notification-group .notification-group-header,
+.control-center .notification-group .notification-group-icon {
+  color: @text;
 }
 
-.widget-title > button,
-.widget-dnd switch,
-.widget-buttons-grid,
-.widget-mpris {
-  background: @surface_high;
-  color: @foreground;
-  border-radius: 10px;
+.control-center .notification-group .notification-group-header {
+  font-size: 13px;
+  font-weight: 700;
 }
 
-.widget-title > button:hover,
-.widget-buttons-grid button:hover {
-  background: @outline;
+.control-center .notification-group .notification-group-close-button .close-button {
+  margin: 8px;
 }
 
-.widget-dnd switch:checked {
-  background: @accent;
+.control-center scrollbar.vertical,
+.control-center scrollbar.vertical trough {
+  background: transparent;
+  border: 0;
+  min-width: 6px;
+  padding: 0;
 }
 
-.widget-dnd switch slider {
-  background: @foreground;
-}
-
-.widget-mpris .widget-mpris-player {
-  margin: 8px 0;
+.control-center scrollbar.vertical slider {
+  background: @subtle;
+  border: 0;
+  border-radius: 3px;
+  min-width: 4px;
+  margin: 0 1px;
 }

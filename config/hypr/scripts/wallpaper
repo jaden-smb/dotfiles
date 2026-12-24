@@ -1,0 +1,301 @@
+#!/usr/bin/env bash
+# Session-scoped controller. systemd owns the animated renderer and its children.
+set -euo pipefail
+export PATH="$HOME/.local/bin:$PATH"
+umask 077
+scripts="$(cd -- "$(dirname -- "$(readlink -f -- "$0")")" && pwd)"
+state="${XDG_STATE_HOME:-$HOME/.local/state}/hypr"
+asset="${WALLPAPER_VIDEO:-${WALLPAPER_DIR:-$HOME/Pictures/Wallpapers}/prana-system-error.mp4}"
+# A plain-text path is shared by terminal commands, compositor hooks and workers.
+video_config="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/wallpaper-video"
+if [[ -z ${WALLPAPER_VIDEO:-} && -r "$video_config" ]]; then
+    IFS= read -r asset < "$video_config" || true
+    asset="${asset/#\~\//$HOME/}"
+fi
+hwdec="${WALLPAPER_HWDEC:-auto-safe}"
+profile="${WALLPAPER_PROFILE:-fast}"
+unit=hypr-animated-wallpaper.service
+ipc_socket="${XDG_RUNTIME_DIR:-}/hypr-wallpaper-mpv.sock"
+usage() { printf "%s\n" "Usage: wallpaper start|stop|restart|pause|resume|toggle|status|static|animated|validate|help"; }
+fail() { printf 'Wallpaper: %s\n' "$*" >&2; exit 1; }
+active() { systemctl --user is-active --quiet "$unit"; }
+mode() { cat "$state/wallpaper-mode" 2>/dev/null || printf 'auto\n'; }
+static_restore() { bash "$scripts/wallpaper.sh" --restore-static; }
+validate() {
+    case "$profile" in fast|default) ;; *) fail "Unsupported rendering profile: $profile" ;; esac
+    case "$hwdec" in auto-safe|auto|vaapi|vaapi-copy|no|nvdec|nvdec-copy|vulkan|vulkan-copy) ;; *) fail "Unsupported decoding option: $hwdec" ;; esac
+    command -v ffprobe >/dev/null || fail 'ffprobe (ffmpeg) is required.'
+    [[ -f "$asset" && -r "$asset" ]] || fail "Missing or unreadable video: $asset"
+    asset="$(realpath -- "$asset")"
+    python3 - "$asset" <<'PY'
+import json
+import subprocess
+import sys
+try:
+    data = json.loads(subprocess.check_output([
+        "ffprobe", "-v", "error", "-show_streams", "-show_format",
+        "-of", "json", sys.argv[1]
+    ]))
+    streams = data["streams"]
+    videos = [s for s in streams if s["codec_type"] == "video"
+              and not s.get("disposition", {}).get("attached_pic", 0)]
+    if len(videos) != 1 or len(streams) != 1:
+        raise ValueError("expected exactly one video stream and no audio or other streams")
+    if "mp4" not in data["format"]["format_name"].split(","):
+        raise ValueError("expected an MP4 container")
+    if float(data["format"]["duration"]) <= 0:
+        raise ValueError("invalid duration")
+    print(f"Validated {videos[0]['width']}x{videos[0]['height']} {videos[0]['codec_name']} video")
+except (ValueError, KeyError, subprocess.SubprocessError) as error:
+    sys.exit(f"Wallpaper: {error}")
+PY
+}
+mpv_property() {
+    python3 - "$ipc_socket" "$1" <<'PYIPC'
+import json
+import socket
+import sys
+try:
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+        conn.settimeout(1)
+        conn.connect(sys.argv[1])
+        conn.sendall((json.dumps({"command": ["get_property", sys.argv[2]],
+                                  "request_id": 1}) + "\n").encode())
+        with conn.makefile("r") as replies:
+            for line in replies:
+                reply = json.loads(line)
+                if reply.get("request_id") == 1:
+                    if reply.get("error") != "success" or reply.get("data") is None:
+                        sys.exit(1)
+                    print(json.dumps(reply["data"]))
+                    break
+            else:
+                sys.exit(1)
+except (OSError, ValueError):
+    sys.exit(1)
+PYIPC
+}
+# The renderer runs inside the transient unit. Static restoration after an
+# unexpected exit uses its own cgroup so the awww daemon survives this unit.
+if [[ ${1:-} == --worker ]]; then
+    : "${XDG_RUNTIME_DIR:?Wallpaper requires a graphical session}"
+    validate
+    if awww query >/dev/null 2>&1; then awww kill; fi
+    [[ ! -S "$ipc_socket" ]] || rm -f -- "$ipc_socket"
+    mpvpaper --layer background \
+        -o "config=no profile=$profile no-audio loop-file=inf hwdec=$hwdec panscan=1 interpolation=no load-scripts=no audio-file-auto=no sub-auto=no stop-screensaver=no cache=no input-terminal=no msg-level=statusline=no input-ipc-server=$ipc_socket" \
+        ALL "$asset" &
+    player=$!
+    terminate_player() {
+        trap '' TERM INT
+        # mpvpaper 1.9 handles signals in a cleanup thread. Use one IPC quit
+        # request and let systemd enforce its stop deadline on the whole cgroup.
+        if ! python3 - "$ipc_socket" <<'PYQUIT'
+import socket
+import sys
+try:
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+        conn.settimeout(1)
+        conn.connect(sys.argv[1])
+        conn.sendall(b'{"command":["quit"]}\n')
+except OSError:
+    sys.exit(1)
+PYQUIT
+        then
+            kill -TERM "$player" 2>/dev/null || true
+        fi
+        wait "$player" 2>/dev/null || true
+        exit 0
+    }
+    trap terminate_player TERM INT
+    # Startup is bounded, and the service is only ready once mpv has opened video.
+    ready=false
+    for ((attempt=0; attempt<50; attempt++)); do
+        kill -0 "$player" 2>/dev/null || break
+        if [[ -S "$ipc_socket" ]] && mpv_property video-params >/dev/null; then
+            ready=true
+            break
+        fi
+        sleep 0.1
+    done
+    if "$ready"; then
+        systemd-notify --ready
+    else
+        printf 'Wallpaper: video did not become ready. Restoring static wallpaper.\n' >&2
+        kill "$player" 2>/dev/null || true
+    fi
+    wait "$player" || true
+    result=1
+    # A disconnected compositor cannot display a fallback.
+    if "$ready" && hyprctl monitors -j >/dev/null 2>&1; then
+        systemd-run --user --collect --quiet --unit=hypr-wallpaper-fallback \
+            --property=ExitType=cgroup --property=PartOf=graphical-session.target \
+            --setenv="WAYLAND_DISPLAY=$WAYLAND_DISPLAY" \
+            --setenv="HYPRLAND_INSTANCE_SIGNATURE=$HYPRLAND_INSTANCE_SIGNATURE" \
+            --setenv="XDG_CONFIG_HOME=${XDG_CONFIG_HOME:-$HOME/.config}" \
+            --setenv="XDG_STATE_HOME=${XDG_STATE_HOME:-$HOME/.local/state}" \
+            --setenv="WALLPAPER_DIR=${WALLPAPER_DIR:-$HOME/Pictures/Wallpapers}" \
+            "$scripts/wallpaper" fallback "$$" || true
+    fi
+    exit "$result"
+fi
+
+[[ $# -ge 1 ]] || { usage >&2; exit 1; }
+command=$1
+case "$command" in
+    inhibit|release|fallback) [[ $# == 2 ]] || fail "Expected one argument for $command." ;;
+    *) [[ $# == 1 ]] || fail "Unexpected arguments for $command." ;;
+esac
+if [[ "$command" == help || "$command" == --help ]]; then usage; exit 0; fi
+if [[ "$command" == validate ]]; then
+    validate
+    ffmpeg -v error -xerror -nostdin -i "$asset" -map 0:v:0 -f null -
+    sha256sum -- "$asset"
+    exit
+fi
+: "${XDG_RUNTIME_DIR:?Wallpaper requires a graphical session}"
+: "${HYPRLAND_INSTANCE_SIGNATURE:?Wallpaper requires Hyprland}"
+runtime="$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/wallpaper"
+if [[ "$command" == sync && ! -f "$runtime/started" ]]; then exit 0; fi
+mkdir -p "$runtime" "$state"
+exec 9>"$runtime/control.lock"
+flock -w 10 9 || fail 'Another wallpaper command is running.'
+set_mode() { printf '%s\n' "$1" > "$state/wallpaper-mode"; }
+apply_inhibitors() {
+    local freezer
+    if active; then
+        freezer="$(systemctl --user show "$unit" -p FreezerState --value)"
+        if compgen -G "$runtime/inhibit-*" >/dev/null; then
+            [[ "$freezer" == frozen ]] || systemctl --user freeze "$unit"
+        else
+            [[ "$freezer" == running ]] || systemctl --user thaw "$unit"
+        fi
+    fi
+}
+stop_renderer() {
+    local freezer
+    if active; then
+        freezer="$(systemctl --user show "$unit" -p FreezerState --value)"
+        if [[ "$freezer" == frozen || "$freezer" == freezing ]]; then
+            systemctl --user thaw "$unit"
+        fi
+        systemctl --user stop "$unit"
+    fi
+}
+sync_visibility() {
+    local visibility
+    visibility="$(python3 - <<'PYSYNC'
+import json
+import subprocess
+def query(name):
+    return json.loads(subprocess.check_output(["hyprctl", name, "-j"], timeout=3))
+try:
+    monitors = [m for m in query("monitors") if not m.get("disabled")]
+    lit = [m for m in monitors if m.get("dpmsStatus")]
+    visible = {m[key]["id"] for m in lit for key in ("activeWorkspace", "specialWorkspace")
+               if m[key].get("name")}
+    fullscreen = any(w.get("mapped") and not w.get("hidden") and
+                     w.get("fullscreen", 0) & 2 and w["workspace"]["id"] in visible
+                     for w in query("clients"))
+    print("fullscreen" if fullscreen else "visible" if lit else "display-off")
+except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+    raise SystemExit(1)
+PYSYNC
+)" || return 0
+    rm -f -- "$runtime/inhibit-fullscreen" "$runtime/inhibit-display-off"
+    if [[ "$visibility" != visible ]]; then touch "$runtime/inhibit-$visibility"; fi
+}
+start() {
+    if active; then
+        if [[ -f "$runtime/started" ]]; then return; fi
+        # A frozen renderer from a previous compositor cannot follow this session.
+        stop_renderer || return
+    fi
+    command -v mpvpaper >/dev/null || fail 'Install reviewed mpvpaper 1.9+ first.'
+    validate || return
+    systemd-run --user --collect --quiet --unit="$unit" \
+        --property=PartOf=graphical-session.target --property=After=graphical-session.target \
+        --property=Type=notify --property=NotifyAccess=all --property=KillMode=mixed \
+        --property=NoNewPrivileges=yes --property=TimeoutStartSec=20s --property=TimeoutStopSec=5s \
+        --setenv="WAYLAND_DISPLAY=${WAYLAND_DISPLAY:?}" \
+        --setenv="HYPRLAND_INSTANCE_SIGNATURE=$HYPRLAND_INSTANCE_SIGNATURE" \
+        --setenv="XDG_CONFIG_HOME=${XDG_CONFIG_HOME:-$HOME/.config}" \
+        --setenv="XDG_STATE_HOME=${XDG_STATE_HOME:-$HOME/.local/state}" \
+        --setenv="WALLPAPER_DIR=${WALLPAPER_DIR:-$HOME/Pictures/Wallpapers}" \
+        --setenv="WALLPAPER_VIDEO=$asset" --setenv="WALLPAPER_HWDEC=$hwdec" --setenv="WALLPAPER_PROFILE=$profile" \
+        "$scripts/wallpaper" --worker || return 1
+    touch "$runtime/started"
+    sync_visibility
+    apply_inhibitors
+}
+stop() {
+    stop_renderer
+    rm -f -- "$runtime/inhibit-manual" "$runtime/started"
+}
+case "$command" in
+    start|animated) if (start); then set_mode animated; else static_restore 9>&-; exit 1; fi ;;
+    stop|static) stop; set_mode static; static_restore 9>&- ;;
+    stop-selection) stop; set_mode static; static_restore 9>&- ;;
+    restart)
+        command -v mpvpaper >/dev/null || fail 'Install reviewed mpvpaper 1.9+ first.'
+        validate
+        stop_renderer
+        if (start); then set_mode animated; else static_restore 9>&-; exit 1; fi ;;
+    shutdown) stop ;;
+    fallback)
+        # The failed worker starts this in a separate unit. Serialize with any
+        # concurrent restart so a stale fallback cannot cover a new renderer.
+        [[ "$2" =~ ^[0-9]+$ ]] || fail "Invalid fallback worker PID."
+        if active && [[ "$(systemctl --user show "$unit" -p MainPID --value)" != "$2" ]]; then
+            exit 0
+        fi
+        static_restore 9>&-
+        ;;
+    sync) if active; then sync_visibility; apply_inhibitors; fi ;;
+    reconnect)
+        # ALL handles live additions; a failed renderer is retried when an output returns.
+        if ! active; then
+            if [[ "$(mode)" != static ]]; then (start) || static_restore 9>&-;
+            else static_restore 9>&-; fi
+        else sync_visibility; apply_inhibitors; fi
+        ;;
+    restore)
+        if [[ "$(mode)" != static ]] && [[ -r "$asset" ]] && command -v mpvpaper >/dev/null; then
+            # A bad asset or missing backend must leave the static wallpaper available.
+            (start) && set_mode animated || static_restore 9>&-
+        elif ! active; then static_restore 9>&-; fi
+        ;;
+    pause) active || fail "Animated wallpaper is inactive."; touch "$runtime/inhibit-manual"; apply_inhibitors ;;
+    resume) active || fail "Animated wallpaper is inactive."; rm -f -- "$runtime/inhibit-manual"; sync_visibility; apply_inhibitors ;;
+    toggle)
+        if active; then
+            if [[ -e "$runtime/inhibit-manual" ]]; then rm -f -- "$runtime/inhibit-manual"
+            else touch "$runtime/inhibit-manual"; fi
+            apply_inhibitors
+        elif (start); then set_mode animated; else static_restore 9>&-; exit 1; fi
+        ;;
+    inhibit|release)
+        case "${2:-}" in lock|dpms|sleep) ;; *) fail 'Invalid inhibition reason.' ;; esac
+        if [[ "$command" == inhibit ]]; then touch "$runtime/inhibit-$2"
+        else rm -f -- "$runtime/inhibit-$2"; fi
+        sync_visibility
+        apply_inhibitors
+        ;;
+    status)
+        printf 'Preference: %s\nAsset: %s\n' "$(mode)" "$asset"
+        systemctl --user show "$unit" -p ActiveState -p FreezerState -p MainPID -p MemoryCurrent -p CPUUsageNSec
+        printf 'Inhibitors:'
+        for reason in "$runtime"/inhibit-*; do
+            [[ ! -e "$reason" ]] || printf ' %s' "${reason##*inhibit-}"
+        done
+        printf '\n'
+        if active && ! compgen -G "$runtime/inhibit-*" >/dev/null; then
+            for property in path hwdec-current estimated-vf-fps frame-drop-count time-pos; do
+                printf '%s: ' "$property"
+                mpv_property "$property" || printf 'unavailable (possibly paused)\n'
+            done
+        elif active; then printf "Playback: paused\n"
+        else awww query || true; fi
+        ;;
+    *) fail "Unknown command: $command" ;;
+esac

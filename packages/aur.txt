@@ -2,6 +2,7 @@ brave-bin
 claude-desktop
 google-chrome
 hollywood
+mpvpaper
 rider
 sddm-silent-theme
 teams-for-linux

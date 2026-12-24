@@ -47,6 +47,7 @@ hl.layer_rule({ match = { namespace = "awww" }, blur = true })
 hl.layer_rule({ match = { namespace = "rofi" }, blur = true, blur_popups = true, ignore_alpha = 0.5 })
 -- Waybar names its layers after the bars in config.jsonc.
 hl.layer_rule({ match = { namespace = "^(laptop|hdmi)$" }, blur = true, ignore_alpha = 0.5 })
-hl.layer_rule({ match = { namespace = "^swaync-.*" }, blur = true, ignore_alpha = 0.5 })
+-- The popup layer is a transparent stack. Blur only pixels in the visible cards.
+hl.layer_rule({ match = { namespace = "^(swaync-control-center|swaync-notification-window)$" }, blur = true, ignore_alpha = 0.5 })
 
 return { keep_floating_tag = keep_floating_tag }

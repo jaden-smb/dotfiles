@@ -138,7 +138,7 @@ hl.on("hyprland.start", function()
     hl.exec_cmd([[python3 -I "${XDG_CONFIG_HOME:-$HOME/.config}/theme/theme.py" >/dev/null; pgrep -x waybar >/dev/null || waybar]])
     -- Share the session environment before starting the user services.
     hl.exec_cmd("dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP HYPRLAND_INSTANCE_SIGNATURE && systemctl --user start swaync.service hypridle.service")
-    hl.exec_cmd([[bash "${XDG_CONFIG_HOME:-$HOME/.config}/hypr/scripts/wallpaper.sh" --restore]])
+    hl.exec_cmd([["${XDG_CONFIG_HOME:-$HOME/.config}/hypr/scripts/wallpaper" restore]])
     hl.exec_cmd("fcitx5")
     hl.exec_cmd("QT_QPA_PLATFORMTHEME=gtk3 /usr/lib/hyprpolkitagent/hyprpolkitagent")
     hl.exec_cmd([[if [ -x "$HOME/Scripts/battery-checknow" ]; then "$HOME/Scripts/battery-checknow"; fi]])
@@ -155,3 +155,23 @@ hl.window_rule({
     },
     opacity = "0.94 override 0.94 override",
 })
+
+
+-- Recheck visible fullscreen windows on state changes, without a polling daemon.
+-- The controller is a no-op when the animated wallpaper is inactive.
+local function sync_wallpaper()
+    hl.exec_cmd([["${XDG_CONFIG_HOME:-$HOME/.config}/hypr/scripts/wallpaper" sync]])
+end
+for _, event in ipairs({
+    "window.fullscreen", "window.destroy", "window.move_to_workspace",
+    "workspace.active", "workspace.special_active", "workspace.move_to_monitor",
+    "window.minimize", "monitor.layout_changed", "monitor.removed", "config.reloaded",
+}) do
+    hl.on(event, sync_wallpaper)
+end
+hl.on("monitor.added", function()
+    hl.exec_cmd([["${XDG_CONFIG_HOME:-$HOME/.config}/hypr/scripts/wallpaper" reconnect]])
+end)
+hl.on("hyprland.shutdown", function()
+    hl.exec_cmd([["${XDG_CONFIG_HOME:-$HOME/.config}/hypr/scripts/wallpaper" shutdown]])
+end)

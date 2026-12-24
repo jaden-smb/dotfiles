@@ -33,6 +33,7 @@ efibootmgr
 eza
 falkon
 fastfetch
+ffmpeg
 fcitx5
 fcitx5-configtool
 fcitx5-gtk

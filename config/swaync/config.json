@@ -3,23 +3,23 @@
   "positionX": "right",
   "positionY": "top",
   "cssPriority": "user",
-  "control-center-width": 480,
-  "control-center-height": -1,
-  "control-center-margin-top": 2,
-  "control-center-margin-bottom": 2,
-  "control-center-margin-right": 1,
+  "control-center-width": 446,
+  "control-center-height": 392,
+  "control-center-margin-top": 8,
+  "control-center-margin-bottom": 0,
+  "control-center-margin-right": 10,
   "control-center-margin-left": 0,
-  "notification-window-width": 480,
-  "notification-body-image-height": 160,
-  "notification-body-image-width": 200,
-  "timeout": 4,
-  "timeout-low": 2,
-  "timeout-critical": 6,
+  "notification-window-width": 404,
+  "notification-body-image-height": 148,
+  "notification-body-image-width": 268,
+  "timeout": 6,
+  "timeout-low": 3,
+  "timeout-critical": 10,
   "fit-to-screen": false,
   "ignore-gtk-theme": true,
   "keyboard-shortcuts": true,
   "image-visibility": "when-available",
-  "transition-time": 200,
+  "transition-time": 140,
   "hide-on-clear": false,
   "hide-on-action": false,
   "script-fail-notify": true,
@@ -37,55 +37,60 @@
     }
   },
   "widgets": [
-    "buttons-grid",
-    "mpris",
     "title",
     "dnd",
+    "buttons-grid",
+    "mpris",
     "notifications"
   ],
   "widget-config": {
     "title": {
       "text": "Notifications",
       "clear-all-button": true,
-      "button-text": " 󰎟 "
+      "button-text": "Clear all"
     },
     "dnd": {
-      "text": "Do not disturb"
-    },
-    "label": {
-      "max-lines": 1,
-      "text": " "
+      "text": "Do Not Disturb"
     },
     "mpris": {
-      "show-album-art": "when-available"
-    },
-    "volume": {
-      "label": "󰕾",
-      "show-per-app": true
+      "show-album-art": "always",
+      "autohide": true
     },
     "buttons-grid": {
+      "buttons-per-row": 5,
       "actions": [
         {
-          "label": " ",
-          "command": "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"
+          "label": "Mute audio",
+          "type": "toggle",
+          "command": "\\\"${XDG_CONFIG_HOME:-$HOME/.config}/swaync/scripts/audio-mute.sh\\\" output set",
+          "update-command": "\\\"${XDG_CONFIG_HOME:-$HOME/.config}/swaync/scripts/audio-mute.sh\\\" output get"
         },
         {
-          "label": "",
-          "command": "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"
+          "label": "Mute mic",
+          "type": "toggle",
+          "command": "\\\"${XDG_CONFIG_HOME:-$HOME/.config}/swaync/scripts/audio-mute.sh\\\" input set",
+          "update-command": "\\\"${XDG_CONFIG_HOME:-$HOME/.config}/swaync/scripts/audio-mute.sh\\\" input get"
         },
         {
-          "label": " ",
-          "command": "nm-connection-editor"
+          "label": "Network",
+          "command": "swaync-client -cp && ghostty -e nmtui"
         },
         {
-          "label": "󰂯",
-          "command": "blueman-manager"
+          "label": "Bluetooth",
+          "command": "swaync-client -cp && blueman-manager"
         },
         {
-          "label": "󰏘",
-          "command": "nwg-look"
+          "label": "Appearance",
+          "command": "swaync-client -cp && nwg-look"
         }
       ]
+    },
+    "notifications": {
+      "vexpand": true
     }
-  }
+  },
+  "layer-shell-cover-screen": false,
+  "notification-window-height": 560,
+  "notification-inline-replies": true,
+  "text-empty": "No notifications"
 }

@@ -5,8 +5,8 @@ configuration {
     terminal: "ghostty";
     show-icons: true;
     icon-theme: "Papirus-Dark";
-    display-drun: "";
-    display-run: "";
+    display-drun: "";
+    display-run: "";
     drun-display-format: "{name}";
 }
 
@@ -38,15 +38,18 @@ inputbar {
     spacing: 10px;
     border-radius: 8px;
     background-color: @surface;
+    text-color: @text;
     children: [ prompt, entry ];
 }
 
 prompt {
     font: "JetBrainsMono Nerd Font Propo 13";
-    text-color: @accent;
+    text-color: var(input-accent, #6fa3ef);
 }
 
 entry {
+    /* Override the built-in entry foreground. The caret uses this color too. */
+    text-color: inherit;
     placeholder: "Search";
     placeholder-color: @muted;
     cursor: text;

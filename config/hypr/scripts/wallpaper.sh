@@ -14,10 +14,16 @@ if [[ $# != 1 ]]; then
     fail 'Usage: wallpaper.sh IMAGE | --random | --restore'
 fi
 case "$1" in
-    --restore)
+    --restore|--restore-static)
         restore=true
         image="$wallpaper_dir/default.jpg"
         if [[ -r "$state_file" ]]; then IFS= read -r image < "$state_file"; fi
+        if [[ ! -r "$image" && -r "$wallpaper_dir/default.jpg" ]]; then
+            image="$wallpaper_dir/default.jpg"
+        fi
+        if [[ ! -r "$image" && -r "$wallpaper_dir/default-desk.jpg" ]]; then
+            image="$wallpaper_dir/default-desk.jpg"
+        fi
         ;;
     --random)
         [[ -d "$wallpaper_dir" ]] || fail "Directory not found: $wallpaper_dir"
@@ -28,6 +34,15 @@ case "$1" in
     --*) fail "Unknown option: $1" ;;
     *) image="$1" ;;
 esac
+
+if [[ "$1" == --restore && -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] &&
+    [[ "$(cat "$state_dir/wallpaper-mode" 2>/dev/null || true)" == animated ]]; then
+    exec "$(dirname -- "$(readlink -f -- "$0")")/wallpaper" restore
+fi
+if ! "$restore" && [[ -r "$image" && -f "$image" && -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] &&
+    [[ "$(cat "$state_dir/wallpaper-mode" 2>/dev/null || true)" == animated ]]; then
+    "$(dirname -- "$(readlink -f -- "$0")")/wallpaper" stop-selection
+fi
 
 command -v awww >/dev/null || fail 'Install awww and awww-daemon first.'
 mkdir -p "$cache_dir" "$state_dir"

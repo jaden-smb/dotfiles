@@ -77,7 +77,7 @@ if [ -z "$EXISTS" ]; then
 
     # Set up virtual monitor
     hyprctl eval "hl.monitor({ output = '$MON', mode = '$RES', position = '$POSITION', scale = $SCALE })"
-    bash "${XDG_CONFIG_HOME:-$HOME/.config}/hypr/scripts/wallpaper.sh" --restore
+    "${XDG_CONFIG_HOME:-$HOME/.config}/hypr/scripts/wallpaper" restore
 
     # Remove "auto-" prefix using sed
     POS_TEXT=$(printf "%s" "$POSITION" | sed 's/^auto-//')

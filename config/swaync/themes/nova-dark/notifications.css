@@ -1,79 +1,145 @@
-/* Shared popup and history cards. The packaged stylesheet supplies widget layout. */
-.notification-row .notification-background {
-  padding: 4px 6px;
+.floating-notifications .notification-background {
+  padding: 4px 10px 4px 8px;
 }
 
-.notification-row .notification-background .notification {
-  background: alpha(@bg, 0.92);
-  border: 1px solid @outline;
-  border-radius: 14px;
-  color: @foreground;
+.floating-notifications {
+  margin-top: 4px;
 }
 
-.notification-row .notification-background .notification.critical {
-  border-color: @critical;
+.notification-row .notification-background .notification,
+.control-center .control-center-list .notification {
+  background: alpha(@bg, 0.86);
+  border: 1px solid alpha(@subtle, 0.48);
+  border-radius: var(--card-radius);
+  box-shadow: none;
+  color: @text;
+}
+
+.control-center .control-center-list .notification {
+  background: @surface;
+}
+
+.notification-row .notification-background .notification.critical,
+.control-center .control-center-list .notification.critical {
+  border-left: 3px solid @error;
 }
 
 .notification-row .notification-background .notification .notification-default-action {
-  color: @foreground;
-  padding: 6px;
+  background: transparent;
+  color: @text;
+  padding: 10px 12px;
+  border-radius: var(--card-radius);
+  transition: var(--widget-motion);
 }
 
-.notification-row .notification-background .notification .notification-default-action:hover {
-  background: @surface_high;
+.notification-row .notification-background .notification .notification-default-action:hover,
+.control-center .control-center-list .notification .notification-default-action:hover {
+  background: alpha(@overlay, 0.56);
 }
 
-.notification-row .notification-background .notification .notification-default-action .notification-content {
-  color: @foreground;
+.notification-row .notification-background .notification .notification-content .image {
+  border-radius: var(--control-radius);
+  margin: 0 10px 0 0;
 }
 
-.notification-row .notification-background .notification .notification-default-action .notification-content .image {
-  -gtk-icon-size: 42px;
-  margin: 2px 6px 2px 2px;
+.notification-row .notification-background .notification .notification-content .app-icon {
+  margin: 0 6px 0 0;
+  -gtk-icon-shadow: 0 1px 2px @bg;
 }
 
-/* SwayNC adds this badge only when a primary image is present. Its overlay
- * duplicates app icons supplied as the primary image; keep the primary image. */
-.notification-row .notification-background .notification .notification-default-action .notification-content .app-icon {
-  opacity: 0;
-  margin: 0;
+.notification-row .notification-background .notification .text-box label {
+  color: @text;
+  text-shadow: none;
 }
 
-.notification-row .notification-background .notification .notification-default-action .notification-content .text-box label {
-  color: @foreground;
-  font-family: Inter, "JetBrainsMono Nerd Font Propo", sans-serif;
-  filter: none;
-}
-
-.notification-row .notification-background .notification .notification-default-action .notification-content .text-box .summary {
-  color: @foreground;
-  font-size: 15px;
-  font-weight: bold;
-}
-
-.notification-row .notification-background .notification .notification-default-action .notification-content .text-box .body {
-  color: @foreground;
+.notification-row .notification-background .notification .text-box .summary {
   font-size: 14px;
-  font-weight: normal;
+  font-weight: 700;
+  margin-right: 26px;
 }
 
-.notification-row .notification-background .notification .notification-default-action .notification-content .text-box .time {
-  color: @secondary;
-  font-size: 12px;
-  font-weight: normal;
+.notification-row .notification-background .notification .text-box .time {
+  color: @notification_secondary;
+  font-size: 11px;
+  font-weight: 500;
+  margin: 1px 26px 0 0;
+}
+
+.control-center .notification-row .notification-background .notification .text-box .summary {
   margin-right: 8px;
 }
 
+.notification-row .notification-background .notification .text-box .body {
+  font-size: 13px;
+  margin-top: 2px;
+}
+
+.notification-row .notification-background .notification.low .text-box .summary {
+  font-weight: 600;
+}
+
+.notification-row .notification-background .notification .body-image {
+  background: transparent;
+  border-radius: var(--control-radius);
+}
+
+.notification-row .notification-background .notification .notification-alt-actions {
+  border-top: 1px solid alpha(@subtle, 0.38);
+  padding: 4px 8px;
+}
+
+.notification-row .notification-background .notification .notification-action {
+  margin: 2px;
+}
+
 .notification-row .notification-background .notification .notification-action > button,
-.notification-row .notification-background .notification .notification-default-action .notification-content .inline-reply .inline-reply-entry,
-.notification-row .notification-background .notification .notification-default-action .notification-content .inline-reply .inline-reply-button {
-  color: @foreground;
+.notification-row .notification-background .notification .inline-reply .inline-reply-button {
+  background: @overlay;
+  color: @text;
+  border: 0;
+  border-radius: var(--control-radius);
+  min-height: 26px;
+  padding: 2px 8px;
+  transition: var(--widget-motion);
 }
 
-.notification-row .notification-background .notification .close-button {
-  color: @foreground;
+.notification-row .notification-background .notification .notification-action > button:hover,
+.notification-row .notification-background .notification .inline-reply .inline-reply-button:hover {
+  background: mix(@overlay, @accent, 0.22);
 }
 
-.notification-row .notification-background .notification .close-button:hover {
-  background: @surface_high;
+.notification-row .notification-background .notification .notification-action > button:active,
+.notification-row .notification-background .notification .inline-reply .inline-reply-button:active {
+  background: @accent;
+  color: @on_accent;
+}
+
+.notification-row .notification-background .notification .inline-reply .inline-reply-entry {
+  background: @surface;
+  color: @text;
+  caret-color: @text;
+  border: 1px solid @subtle;
+  border-radius: var(--control-radius);
+}
+
+.notification-row .notification-background .notification .inline-reply .inline-reply-button:disabled {
+  background: transparent;
+  color: @notification_secondary;
+}
+
+.close-button {
+  background: @overlay;
+  color: @text;
+  margin: 6px 6px 0 0;
+  border-radius: var(--control-radius);
+  transition: var(--widget-motion);
+}
+
+.close-button:hover {
+  background: @subtle;
+}
+
+.close-button:active {
+  background: @accent;
+  color: @on_accent;
 }

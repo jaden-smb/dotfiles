@@ -49,10 +49,13 @@ if "$INSTALL_ASUS_AUDIO"; then
     python3 -B "$DOTFILES/hardware/asus-x415jab-audio/setup.py" "${audio_args[@]}"
 fi
 say '==> User configuration'
+backup_and_link "$DOTFILES/config/hypr/scripts/wallpaper" "$HOME/.local/bin/wallpaper"
 for src in "$DOTFILES"/config/*; do
     [[ -e "$src" ]] || continue
     backup_and_link "$src" "$TARGET_CONFIG/${src##*/}"
 done
+backup_and_link "$DOTFILES/config/swaync/gtk-wayland.conf" \
+    "$TARGET_CONFIG/systemd/user/swaync.service.d/gtk-wayland.conf"
 # Generate the color tokens every app imports, unless a theme already exists.
 # Wallpaper changes regenerate them (config/theme/theme.py).
 if ! exists "$TARGET_CACHE/theme/tokens.json"; then

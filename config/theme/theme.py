@@ -123,7 +123,16 @@ def render(t):
 @define-color error_color {t['error']};
 @define-color destructive_bg_color {t['error']};
 """
-    rofi = "* {\n" + "".join(f"    {name.replace('_', '-')}: {t[name]};\n" for name in names) + "}\n"
+    # The input surface is lighter than the window background used to pick the accent.
+    input_accent = t["accent"]
+    if contrast(input_accent, t["surface"]) < MIN_CONTRAST:
+        input_accent = DEFAULT_ACCENT
+    rofi = (
+        "* {\n"
+        + "".join(f"    {name.replace('_', '-')}: {t[name]};\n" for name in names)
+        + f"    input-accent: {input_accent};\n"
+        + "}\n"
+    )
     ghostty = "\n".join([
         f"background = {t['bg']}",
         f"foreground = {t['text']}",

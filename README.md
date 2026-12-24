@@ -16,7 +16,7 @@ Personal configuration files for my Hyprland desktop on Arch Linux.
 | File manager | Thunar |
 | Editor | Neovim |
 | GTK theme | via `nwg-look` |
-| Wallpaper | [awww](https://codeberg.org/LGFae/awww) |
+| Wallpaper | [mpvpaper](https://github.com/GhostNaN/mpvpaper), [awww](https://codeberg.org/LGFae/awww) (static) |
 | Palette | [pywal16](https://github.com/eylles/pywal16) |
 | Lock screen | [Hyprlock](https://wiki.hypr.land/Hypr-Ecosystem/hyprlock/) |
 | System information | [Fastfetch](https://github.com/fastfetch-cli/fastfetch) |
@@ -85,7 +85,7 @@ Use current packages from your distribution for these components:
 | Bar and notifications | Waybar, Swaync |
 | Eye Comfort Shield | `hyprsunset`, util-linux (`flock`) |
 | Audio controls | PipeWire, PipeWire PulseAudio (`pactl`), WirePlumber (`wpctl`), `pavucontrol` for the Waybar mixer |
-| Wallpaper and picker | `awww`, `awww-daemon`, ImageMagick 7 (`magick`), Rofi, pywal16 (`wal`), util-linux (`flock`) |
+| Wallpaper and picker | `mpvpaper` (AUR), `mpv`, `ffmpeg`, `awww`, `awww-daemon`, ImageMagick 7 (`magick`), Rofi, pywal16 (`wal`), util-linux (`flock`) |
 | Launchers and apps | Rofi with Wayland support, Ghostty, Thunar, Wlogout, Fcitx5, Kitty/Alacritty (optional) |
 | Current file defaults | Chromium, imv, Okular, VLC, LibreOffice Writer and Calc |
 | Screenshots and controls | `grim`, `slurp`, `wl-copy`, `brightnessctl`, `playerctl`, `jq` |
@@ -152,6 +152,41 @@ Install these packages separately from the dotfiles. Check coverage with
 
 ## Wallpapers
 
+### Animated wallpaper
+
+The session starts the local Prana — System Error video when available. Install
+`mpvpaper` 1.9 or newer (reviewed AUR package), `mpv`, `ffmpeg`, `python`,
+`util-linux`, and the GPU's hardware video decoding driver. On Intel, use
+`intel-media-driver`. The existing `awww` image picker and saved static wallpaper
+remain available. See [Animated wallpaper implementation and audit](WALLPAPER-REPORT.md)
+for architecture, measurements, troubleshooting and rollback.
+
+```bash
+wallpaper animated   # start animation and remember this preference
+wallpaper pause      # retain the current frame
+wallpaper resume     # clear manual pause
+wallpaper toggle     # toggle manual pause or start animation
+wallpaper restart    # reload video and rendering settings
+wallpaper status     # service, inhibitors and actual decoder
+wallpaper static     # stop animation and restore the last static image
+wallpaper help
+```
+
+The default video is `~/Pictures/Wallpapers/prana-system-error.mp4`. To change it
+permanently, create `~/.config/hypr/wallpaper-video` with one absolute path (or a
+path beginning with `~/`), then run `wallpaper restart`. A temporary override is
+`WALLPAPER_VIDEO="$HOME/Videos/other.mp4" wallpaper restart`. The controller
+expects a locally readable MP4 containing a single video stream; playback is
+silent. `WALLPAPER_PROFILE=default wallpaper restart` selects mpv's higher-cost
+standard render profile; the default is `fast`. `WALLPAPER_HWDEC=auto-safe` is the
+portable decoding default. To persist a rendering override, set the corresponding
+`hl.env` value in `hyprland.lua` and start a new session.
+
+A transient systemd user service owns playback. Hyprland fullscreen and workspace
+events, the existing lock launcher and Hypridle pause it when appropriate. The
+existing static picker switches back to images and regenerates the palette; video
+playback retains the existing palette and does not inhibit idle locking.
+
 ### Set your first wallpaper
 
 Run the installer first so the tracked pywal templates are linked. Put JPG, JPEG,
@@ -196,12 +231,13 @@ in `hyprland.lua` and restart the session.
 
 ### Persistence and colors
 
-Hyprland calls `wallpaper.sh --restore` at login. It restores the path saved in
-`~/.local/state/hypr/wallpaper` (`$XDG_STATE_HOME/hypr/wallpaper` when set). If no
-selection exists, it tries `~/Pictures/Wallpapers/default.jpg`. Keep the selected
-image in place; moving or deleting it prevents restoration.
+Hyprland calls `wallpaper restore` at login. The preference is saved in
+`~/.local/state/hypr/wallpaper-mode` (`$XDG_STATE_HOME/hypr/wallpaper-mode` when set).
+Static mode or unavailable video restores the image saved in
+`~/.local/state/hypr/wallpaper`. If no usable selection exists, it tries
+`~/Pictures/Wallpapers/default.jpg` and then `default-desk.jpg`.
 
-The desktop wallpaper is handled by **awww**. Pywal16 extracts a palette into
+Static desktop wallpapers are handled by **awww**. Pywal16 extracts a palette into
 `~/.cache/wal`, and `config/theme/theme.py` turns it into the desktop theme
 (see [Theme](#theme)).
 
@@ -217,20 +253,21 @@ wallpaper changes are independent of Hyprlock and SDDM. The old
 ### Check the setup
 
 ```bash
-awww query
+wallpaper status
 hyprctl configerrors
 cat "${XDG_STATE_HOME:-$HOME/.local/state}/hypr/wallpaper"
 ```
 
-If daemon startup fails, inspect `${XDG_CACHE_HOME:-$HOME/.cache}/awww.log`.
+If animation fails, inspect `journalctl --user -u hypr-animated-wallpaper.service`.
+If static daemon startup fails, inspect `${XDG_CACHE_HOME:-$HOME/.cache}/awww.log`.
 Stop an old `swww-daemon` or another wallpaper service if it is still started by
 an older user service or autostart entry. `hyprctl reload` updates settings;
 use `wallpaper.sh` to change the wallpaper.
 
-After connecting another physical monitor, reapply the saved image with:
+Monitor changes are handled through Hyprland events. To reapply the saved mode manually:
 
 ```bash
-bash "$HOME/.config/hypr/scripts/wallpaper.sh" --restore
+wallpaper restore
 ```
 
 The virtual tablet monitor script does this automatically.
