@@ -74,7 +74,14 @@ assert(binds['XF86AudioPlay'].flags.locked and not binds['XF86AudioPlay'].flags.
 assert(config['cursor.no_hardware_cursors'] == 2)
 assert(config['input.kb_variant'] == 'intl,')
 assert(config['dwindle.pseudotile'] == nil)
-assert(#animations == 17 and #rules == 14 and #layers == 6)
+assert(#animations == 17 and #rules == 14 and #layers == 7)
+local wifi_blur = false
+for _, rule in ipairs(layers) do
+    if rule.match.namespace == 'dotfiles-wifi' then
+        wifi_blur = rule.blur == true and rule.ignore_alpha == 0.5
+    end
+end
+assert(wifi_blur)
 local game_rules = 0
 for _, rule in ipairs(rules) do
     if rule.idle_inhibit then

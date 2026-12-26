@@ -43,6 +43,7 @@ hl.window_rule({
 
 hl.layer_rule({ match = { namespace = "logout_dialog" }, blur = true, ignore_alpha = 0.1 })
 hl.layer_rule({ match = { namespace = "gtk-layer-shell" }, blur = true, ignore_alpha = 0.1 })
+hl.layer_rule({ match = { namespace = "dotfiles-wifi" }, blur = true, ignore_alpha = 0.5 })
 hl.layer_rule({ match = { namespace = "awww" }, blur = true })
 hl.layer_rule({ match = { namespace = "rofi" }, blur = true, blur_popups = true, ignore_alpha = 0.5 })
 -- Waybar names its layers after the bars in config.jsonc.

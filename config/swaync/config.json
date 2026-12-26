@@ -73,7 +73,7 @@
         },
         {
           "label": "Network",
-          "command": "swaync-client -cp && ghostty -e nmtui"
+          "command": "swaync-client -cp && \"${XDG_CONFIG_HOME:-$HOME/.config}/hypr/scripts/wifi/launch.sh\""
         },
         {
           "label": "Bluetooth",

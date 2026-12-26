@@ -1,0 +1,22 @@
+window.wifi-window { background: transparent; color: @text@; font-family: Inter, sans-serif; font-size: 13px; }
+.panel { background: alpha(@bg@, 0.94); border: 1px solid alpha(@subtle@, 0.7); border-radius: 14px; padding: 16px; }
+.title { font-size: 24px; font-weight: 700; }
+.muted { color: @muted@; font-size: 12px; }
+.network-name { font-weight: 600; }
+button, entry, dropdown > button, searchentry, passwordentry { background: @surface@; color: @text@; border: 1px solid transparent; border-radius: 8px; box-shadow: none; padding: 7px 10px; transition: background 140ms ease, border-color 140ms ease; }
+button:hover { background: @overlay@; }
+button:focus-visible, entry:focus-within, passwordentry:focus-within, searchentry:focus-within, switch:focus-visible { outline: 2px solid @accent@; outline-offset: 1px; }
+button:disabled { opacity: 0.45; }
+button.selected-tab, button.primary { background: @accent@; color: @on_accent@; font-weight: 600; }
+button.danger { color: @error@; }
+button.icon-button { min-width: 28px; font-size: 18px; padding: 3px 7px; }
+switch { background: @overlay@; border: 1px solid @subtle@; border-radius: 20px; }
+switch:checked { background: @accent@; }
+switch slider { background: @text@; border-radius: 20px; }
+list.networks, list.networks > row { background: transparent; padding: 0; }
+.network-row { background: alpha(@surface@, 0.8); border: 1px solid transparent; border-radius: 10px; padding: 9px; margin-bottom: 6px; }
+.network-row.connected { border-color: @accent@; background: alpha(@accent@, 0.12); }
+.network-row.connected image { color: @ok@; }
+.feedback, .form { background: @surface@; border-radius: 9px; padding: 10px; }
+.feedback.error { color: @error@; }
+.empty { color: @muted@; padding: 18px 8px; }

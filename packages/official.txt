@@ -52,6 +52,8 @@ gpu-screen-recorder
 gradle
 grim
 grub
+gtk4
+gtk4-layer-shell
 gvfs
 htop
 hunspell-es_any
@@ -73,6 +75,7 @@ jdk-openjdk
 jq
 kitty
 kotlin
+libnm
 libreoffice-fresh
 libreoffice-fresh-es
 libva-utils
@@ -119,6 +122,7 @@ postgresql-libs
 power-profiles-daemon
 ppsspp
 python-black
+python-gobject
 python-isort
 python-pipx
 python-pynvim
